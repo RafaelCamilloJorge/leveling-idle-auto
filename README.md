@@ -36,7 +36,7 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 > marca na tela "Vender itens" só Armas, Armadura e Acessórios dessas raridades; o jogo já esconde
 > as peças vestidas e as das sombras, e a venda é cancelada se aparecer peça Épica ou melhor. Tem um
 > botão **Comprar agora** no painel. Se o mapa de Seul mudar, a rota pode parar de achar o Brok
-> (o log avisa "não achei o Brok").
+> (o log avisa "não achei o Brok"). Quando não acha, tenta de novo em 15 min, até 3 vezes seguidas.
 
 Tudo é configurável no botão **AUTO** que aparece no canto inferior esquerdo do jogo.
 
@@ -121,6 +121,13 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.15.3** – Loja do Brok: fecha a loja e a tela de venda pelo ✕ de cada janela (o Escape só fechava a da
+  frente e a outra ficava aberta). Na cidade com lag: espera 5 s antes de andar, dá 2 s para a loja abrir e
+  confere se ela abriu atrasada; se não achar o Brok, tenta de novo em 15 min (até 3 vezes seguidas).
+- **1.15.2** – "Não consegui abrir o Exército": o painel novo lembra a última aba (Sombras, Seladas,
+  Despertas) e a extensão só reconhecia Time e Expedições, então apertava o atalho de novo e fechava o
+  painel. Agora reconhece o cabeçalho do painel em qualquer aba e troca de aba pelo `data-tab`. Os painéis
+  abrem primeiro pelo item do menu do jogo, sem clicar em botões do HUD que podem abrir outro painel.
 - **1.15.1** – Atualização do jogo de 19/11 (uma sombra por espécie): o time virou um quadro (vaga 1 em campo,
   2–6 da sua sombra), a qualidade saiu e o "Armazém" das expedições virou "Fora do time". A vaga de treino
   conta só rank, Desperta (+50%) e Monarca (+5%) e agora usa as vagas 5 e 6 (opção "Quantas"); sem sombra

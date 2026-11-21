@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Leveling Idle - Auto Pontos & Equipar
 // @namespace    leveling-idle-auto
-// @version      1.15.1
+// @version      1.15.3
 // @description  Distribui pontos pela build, equipa os melhores itens, monta o melhor time do Exército e vai para a área de caça recomendada, sozinho.
 // @match        https://levelingidle2d.com.br/jogar*
 // @run-at       document-idle
@@ -223,7 +223,10 @@
     const b = document.querySelector('.slShBestBtn');
     return visible(b) ? b : null;
   };
-  const armyOpen = () => armyBestBtn() || [...document.querySelectorAll('.slShTeam, .slShExPill')].find(visible) || null;
+  // .slShBanner é o cabeçalho do painel em todas as abas (Time, Sombras, Seladas, Despertas, Expedições).
+  const armyOpen = () => armyBestBtn() || [...document.querySelectorAll('.slShBanner, .slShTeam, .slShExPill')].find(visible) || null;
+  // Abas do painel do Exército: button.slTab[data-tab="team" | "expedition"] (o texto fica de reserva).
+  const armyTab = (id, re) => visQ(`.slTab[data-tab="${id}"]`) || findButton((t) => re.test(t));
 
   // Itens dos menus do jogo (button.slGmItem com rótulo .slGmItemLabel).
   // labelRe pode ser o id do painel (data-id do item, ex.: 'mail') ou um regex do rótulo.
@@ -240,6 +243,13 @@
   // dentro de .slHudMenu que abre o menu completo.
   async function openFromGameMenu(labelRe, categoryRe, isOpen, hotkey) {
     if (isOpen()) return true;
+    // Primeiro o item do menu do jogo (button.slGmItem existe mesmo com o menu fechado): o clique
+    // abre o painel direto, sem clicar em botões do HUD que podem abrir outro painel (ex.: Promoção).
+    const direct = menuItem(labelRe, false);
+    if (direct) {
+      direct.click();
+      if (await waitFor(isOpen, 3000)) return true;
+    }
     const opener = findButton((t) => categoryRe.test(t))
       || buttons(document.querySelector('.slHudMenu') || document.createElement('div'))[0];
     if (opener) {
@@ -251,12 +261,6 @@
         if (await waitFor(isOpen, 4000)) return true;
       }
       if (anyMenuOpen()) { pressKey('Escape', 'Escape'); await sleep(300); }
-    }
-    // Item do menu já existe, mesmo escondido: o clique dispara o mesmo atalho.
-    const hidden = menuItem(labelRe, false);
-    if (hidden) {
-      hidden.click();
-      if (await waitFor(isOpen, 3000)) return true;
     }
     if (hotkey) pressKey(hotkey[0], hotkey[1]);
     return !!(await waitFor(isOpen, 3000));
@@ -566,7 +570,7 @@
     await sleep(400);
     // Se o painel abriu em outra aba (Exército/Expedições), volta para "Time".
     if (!armyBestBtn()) {
-      const tab = findButton((t) => /^time\b/.test(t));
+      const tab = armyTab('team', /^time\b/);
       if (tab) { click(tab); await waitFor(armyBestBtn, 2500); }
     }
     const best = armyBestBtn();
@@ -741,7 +745,7 @@
     if (!(await openArmy())) { log('Não consegui abrir o Exército.'); await closePanels(); return; }
     await sleep(400);
     if (!expSlots()) {
-      const tab = findButton((t) => /^expedicoes\b/.test(t));
+      const tab = armyTab('expedition', /^expedicoes\b/);
       if (!tab) { await closePanels(); return; } // nível baixo ou expedição desligada
       click(tab);
       await waitFor(expSlots, 3000);
@@ -800,7 +804,7 @@
     }
     if (sent) log(`Expedições: mandei ${sent} Sombra(s) de fora do time.`);
     // Volta o Exército para a aba "Time" (o "Montar melhor time" depende dela).
-    const teamTab = findButton((t) => /^time\b/.test(t));
+    const teamTab = armyTab('team', /^time\b/);
     if (teamTab) { click(teamTab); await sleep(300); }
     await closePanels();
   }
@@ -1245,7 +1249,13 @@
     const o = { key: 'e', code: 'KeyE', bubbles: true, cancelable: true };
     window.dispatchEvent(new KeyboardEvent('keydown', o));
     window.dispatchEvent(new KeyboardEvent('keyup', o));
-    return !!(await waitFor(shopOpen, 1300));
+    return !!(await waitFor(shopOpen, 2000)); // a cidade com lag demora a abrir a loja
+  }
+  // Fecha a janela do jogo (.slWin) que contém o elemento pelo ✕ dela; o Escape só fecha a da frente.
+  function closeWin(el) {
+    const x = el && el.closest('.slWin')?.querySelector('.slWinClose');
+    if (x) click(x); else if (el) pressKey('Escape', 'Escape');
+    return !!el;
   }
   const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
   function shopGold() {
@@ -1364,7 +1374,7 @@
       if (!ok) { log('Loja: não consegui sair da caçada.'); return; }
       click(ok);
       if (!(await waitFor(() => !inHunt(), 8000))) { log('Loja: a caçada não fechou.'); return; }
-      await sleep(3000); // cena da cidade carregando
+      await sleep(5000); // cena da cidade carregando (com lag, andar antes disso erra o caminho)
     }
     // Rota a partir do ponto de chegada: ~2,1 s para baixo e ~1,5 s para a esquerda.
     await walk('ArrowDown', 2100);
@@ -1373,11 +1383,24 @@
     const search = [['ArrowLeft', 300], ['ArrowRight', 600], ['ArrowLeft', 300], ['ArrowUp', 300], ['ArrowDown', 600],
       ['ArrowUp', 300], ['ArrowLeft', 600], ['ArrowDown', 300], ['ArrowRight', 1200], ['ArrowUp', 600], ['ArrowLeft', 1200]];
     for (const [k, ms] of search) {
-      if (open) break;
+      if (open || shopOpen()) break; // a loja pode abrir atrasada, depois do fim da espera do talk()
       await walk(k, ms);
       open = await talk();
     }
-    if (!open) { log('Loja: não achei o Brok (voltei para a caçada).'); lastHunt = 0; await doHunt(); return; }
+    open = open || shopOpen();
+    if (!open) {
+      // Tenta de novo em 15 min (até 3 vezes seguidas), em vez de esperar as horas inteiras.
+      cfg.shopRetries = (cfg.shopRetries || 0) + 1;
+      const retry = cfg.shopRetries <= 3;
+      if (retry) cfg.lastShop = Date.now() - cfg.shopEveryHours * 3600000 + 15 * 60000;
+      saveCfg();
+      log(`Loja: não achei o Brok (voltei para a caçada${retry ? '; tento de novo em 15 min' : ''}).`);
+      lastHunt = 0;
+      await doHunt();
+      return;
+    }
+    cfg.shopRetries = 0;
+    saveCfg();
     await sleep(500);
     if (cfg.shopSellJunk) await sellJunk(); // antes das compras: o ouro da venda já entra na conta
     const tab = findButton((t) => /^consumiveis\b/.test(t));
@@ -1403,9 +1426,13 @@
       if (n) done.push(`${n} Essência de Extração`);
     }
     log(done.length ? `Loja do Brok: comprei ${done.join(', ')}.` : 'Loja do Brok: estoque já estava completo.');
-    pressKey('Escape', 'Escape');
-    await sleep(500);
-    if (shopOpen()) { pressKey('Escape', 'Escape'); await sleep(400); }
+    // A tela de venda e a loja são janelas separadas (.slWin): fecha as duas pelo ✕.
+    for (let i = 0; i < 3; i++) {
+      const el = visQ('.slSell') || visQ('.slShopCard');
+      if (!el) break;
+      closeWin(el);
+      await sleep(500);
+    }
     lastHunt = 0;
     await doHunt();
   }

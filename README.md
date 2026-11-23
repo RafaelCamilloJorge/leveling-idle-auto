@@ -16,6 +16,7 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 | Recompensa Diária | Recompensas Diárias → **Resgatar** | A cada 15 min |
 | Correio | Correio → **Reivindicar tudo** (e de novo ~1 min depois de resgatar a Diária) | A cada 15 min |
 | Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), vende as peças **Comum/Incomum** que sobram (opcional), completa poção de vida, poção de mana, Reviver (o maior tamanho liberado no nível) e **Essência de Extração** até a meta numa compra só por item, respeitando uma reserva de ouro, e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
+| Promoção de rank | No limite do rank ("Promoção necessária" no HUD): menu → **Promoção** → **Iniciar teste**, espera o resultado, fecha o aviso e volta para a caçada. Tentar é grátis e não tira EXP; a morte no teste não conta na trava de morte | A cada 30 min, só no limite do rank |
 
 > **Em party** a área precisa servir para todo mundo: o limite é o **menor nível** entre você e
 > os membros (lido no quadro da party). A extensão escolhe a maior área da trilha que começa até
@@ -121,6 +122,9 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.16.0** – Teste de promoção automático: no limite do rank, tenta a cada 30 min (painel Promoção →
+  Iniciar teste), espera o resultado, fecha o aviso e volta para a caçada. As poções do teste seguem a
+  Auto-Poção do jogo.
 - **1.15.3** – Loja do Brok: fecha a loja e a tela de venda pelo ✕ de cada janela (o Escape só fechava a da
   frente e a outra ficava aberta). Na cidade com lag: espera 5 s antes de andar, dá 2 s para a loja abrir e
   confere se ela abriu atrasada; se não achar o Brok, tenta de novo em 15 min (até 3 vezes seguidas).

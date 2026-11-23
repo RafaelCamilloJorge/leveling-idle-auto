@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Leveling Idle - Auto Pontos & Equipar
 // @namespace    leveling-idle-auto
-// @version      1.15.3
+// @version      1.16.0
 // @description  Distribui pontos pela build, equipa os melhores itens, monta o melhor time do Exército e vai para a área de caça recomendada, sozinho.
 // @match        https://levelingidle2d.com.br/jogar*
 // @run-at       document-idle
@@ -77,6 +77,8 @@
     autoImbue: false,       // imbuimento nível I nas peças vestidas; desligado até compensar o ouro e o material
     imbueEveryMin: 60,
     imbueOrder: 'Frenesi, Força, Execução, Golpe Crítico, Ruptura', // o primeiro que tiver material
+    autoPromo: true,        // no limite do rank, tenta o teste de promoção (grátis, sem perder EXP)
+    promoEveryMin: 30,
     deathGuard: true,       // depois de mortes seguidas, caça uma área abaixo por um tempo
     deathLimit: 2,          // mortes...
     deathWindowMin: 15,     // ...dentro desta janela
@@ -276,7 +278,7 @@
 
   async function closePanels() {
     for (let i = 0; i < 3; i++) {
-      if (!statusOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen()) break;
+      if (!statusOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen() && !promoOpen()) break;
       pressKey('Escape', 'Escape');
       await sleep(350);
     }
@@ -560,6 +562,46 @@
     if (done.length) log(`Imbuimento: ${done.join(', ')}` + (stop ? ` — parei: ${stop}.` : '.'));
     else if (stop) log(`Imbuimento: nada feito (${stop}).`);
     await closePanels();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2c) Teste de promoção: no limite do rank ("Promoção necessária" no HUD), abre o painel
+  //     Promoção (.prm) e clica em "Iniciar teste" (button.prmStart). Tentar é grátis e não tira
+  //     EXP; as poções seguem a Auto-Poção do jogo. Espera o resultado e fecha o aviso.
+  // ---------------------------------------------------------------------------
+  let promoAt = 0; // início da última tentativa: a morte no teste não conta na trava de morte
+  const atRankCap = () => [document.querySelector('.slHudCard'), document.querySelector('section.slStripAuto'),
+    ...document.querySelectorAll('[aria-label*="romo"]')]
+    .some((el) => el && /promocao necessaria/.test(norm(`${el.innerText || ''} ${el.getAttribute('aria-label') || ''}`)));
+  const promoOpen = () => visQ('.prm');
+  const promoResult = () => [...document.querySelectorAll('.slHudPopupWin, .slHudPopupLoss, .slHudPopupEnded')]
+    .find((p) => visible(p) && /promovido|reprovado|teste/.test(norm(p.innerText))) || null;
+
+  async function doPromotion() {
+    // Aviso do jogo ao chegar no limite: "Abrir promoção" já abre o painel.
+    const notice = visQ('.slPromoNotice');
+    const openBtn = notice && buttons().find((b) => visible(b) && /^abrir promocao\b/.test(norm(b.innerText)));
+    if (openBtn) { click(openBtn); await sleep(600); }
+    if (!(await openFromGameMenu('promotion', /(^|\s)cacador$/, promoOpen, null))) {
+      log('Promoção: não consegui abrir o painel.');
+      await closePanels();
+      return;
+    }
+    await waitFor(() => visQ('.prm .prmTest, .prm .prmMax'), 5000); // o painel carrega o estado do servidor
+    const start = visQ('.prm .prmTest.ready button.prmStart');
+    if (!start || start.disabled) { await closePanels(); return; } // nível ainda abaixo do teste, morto ou em chefe
+    const title = (visQ('.prm .prmTitle')?.textContent || 'teste de promoção').trim();
+    promoAt = Date.now();
+    click(start);
+    log(`Promoção: comecei o ${title.toLowerCase()}.`);
+    // A luta dura até ~4 min (fúria) mais o tempo de morrer ou vencer; o loop fica parado aqui.
+    const res = await waitFor(promoResult, 8 * 60000, 1000);
+    if (!res) { log('Promoção: não vi o resultado do teste.'); return; }
+    const won = /promovido/.test(norm(res.innerText));
+    log(won ? 'Promoção: passei no teste!' : `Promoção: reprovado; tento de novo em ${cfg.promoEveryMin} min.`);
+    const close = buttons(res).find((b) => /^fechar\b/.test(norm(b.innerText)));
+    if (close) click(close);
+    await sleep(3000); // o jogo leva de volta para a cidade
   }
 
   // ---------------------------------------------------------------------------
@@ -1453,6 +1495,7 @@
   let lastEnchant = 0;
   let lastStats = 0;
   let lastImbue = 0;
+  let lastPromo = 0;
   let mailSoon = 0;
 
   function readLevel() {
@@ -1531,6 +1574,11 @@
         await doShop();
         lastHunt = now;
       }
+      if (cfg.autoPromo && now - lastPromo > cfg.promoEveryMin * 60000 && atRankCap()) {
+        lastPromo = now;
+        await doPromotion();
+        lastHunt = 0; // depois do teste o jogo leva para a cidade: volta a caçar na mesma rodada
+      }
       if (cfg.autoHunt && (force || levelUp || now - lastHunt > cfg.huntEveryMin * 60000)) {
         lastHunt = now;
         await doHunt();
@@ -1554,7 +1602,7 @@
   function deathWatch() {
     if (!document.querySelector('.slHudCard')) return;
     const dead = visible(document.querySelector('.slHudDeath'));
-    if (dead && !wasDead) {
+    if (dead && !wasDead && Date.now() - promoAt > 10 * 60000) { // morte no teste de promoção não conta
       const now = Date.now();
       const win = Math.max(1, cfg.deathWindowMin) * 60000;
       cfg.deaths = (cfg.deaths || []).filter((t) => now - t < win);
@@ -1687,6 +1735,9 @@
         <label>Imbuir vestidas (nível I)<input type="checkbox" data-k="autoImbue"></label>
         <label>A cada (min)<input type="number" min="15" max="720" data-k="imbueEveryMin"></label>
         <label>Ordem do imbuimento<input type="text" data-k="imbueOrder"></label>
+        <h4>Promoção de rank</h4>
+        <label>Tentar o teste no limite do rank<input type="checkbox" data-k="autoPromo"></label>
+        <label>A cada (min)<input type="number" min="10" max="240" data-k="promoEveryMin"></label>
         <h4>Exército</h4>
         <label>Montar melhor time sozinho<input type="checkbox" data-k="autoTeam"></label>
         <label>A cada (min)<input type="number" min="5" max="240" data-k="teamEveryMin"></label>

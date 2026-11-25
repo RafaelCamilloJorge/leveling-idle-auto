@@ -122,6 +122,10 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.16.1** – Talentos: um passo que o jogo não deixa aprender (pré-requisito, ramo ou escolha fechados) não
+  trava mais o plano inteiro; a extensão pula o passo e gasta os pontos nos seguintes. Só guarda os pontos
+  quando faltam pontos para o custo do próximo passo (o custo de cada nó agora vem em `talent-plans.js`). O log
+  diz quantos pontos sobraram e quais passos estão travados.
 - **1.16.0** – Teste de promoção automático: no limite do rank, tenta a cada 30 min (painel Promoção →
   Iniciar teste), espera o resultado, fecha o aviso e volta para a caçada. As poções do teste seguem a
   Auto-Poção do jogo.

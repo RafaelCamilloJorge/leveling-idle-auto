@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Leveling Idle - Auto Pontos & Equipar
 // @namespace    leveling-idle-auto
-// @version      1.16.0
+// @version      1.16.1
 // @description  Distribui pontos pela build, equipa os melhores itens, monta o melhor time do Exército e vai para a área de caça recomendada, sozinho.
 // @match        https://levelingidle2d.com.br/jogar*
 // @run-at       document-idle
@@ -860,6 +860,7 @@
   const PLANS = window.__lvlTalentPlans || null;
   const TREE_OF = window.__lvlTalentTree || {};
   const TAL_NAME = window.__lvlTalentName || {};
+  const TAL_COST = window.__lvlTalentCost || {};
   const CLASS_TREES = ['guerreiro', 'assassino', 'mago', 'arqueiro', 'healer'];
 
   const talTabs = () => [...document.querySelectorAll('.slTalTab')].filter(visible);
@@ -934,6 +935,7 @@
     if (points < 1) { await closePanels(); return; }
 
     const learned = [];
+    const blocked = []; // passos que o jogo não deixa aprender (pré-requisito, ramo ou escolha fechados)
     let stop = '';
     for (const step of plan.passos) {
       if (points < 1) break;
@@ -943,13 +945,20 @@
       if (!g) continue;
       let lvl = talLevel(g);
       while (lvl < target && points > 0) {
-        if (g.hasAttribute('data-fechado') || g.getAttribute('data-estado') === 'locked') break; // fechado: pula
+        const name = TAL_NAME[id] || id;
+        if (g.hasAttribute('data-fechado') || g.getAttribute('data-estado') === 'locked') { blocked.push(name); break; }
+        // Sem pontos para o custo deste nível: guarda os pontos para ele (a ordem do plano importa,
+        // ex.: Estilhaçar antes da Fundação), em vez de gastar em outro passo.
+        const cost = TAL_COST[id] || 1;
+        if (points < cost) { stop = `faltam pontos para ${name} (custa ${cost}, tenho ${points})`; break; }
         g.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
         const ok = await waitFor(() => {
           const ng = talNode(id);
           return ng && talLevel(ng) > lvl ? ng : null;
         }, 3000, 200);
-        if (!ok) { stop = `faltam pontos para ${TAL_NAME[id] || id}`; break; }
+        // Com pontos suficientes e mesmo assim não subiu: passo travado, segue para o próximo
+        // (antes parava tudo aqui e os pontos ficavam parados).
+        if (!ok) { blocked.push(name); break; }
         g = ok;
         lvl = talLevel(g);
         learned.push(id);
@@ -962,8 +971,10 @@
       const counts = {};
       for (const id of learned) counts[id] = (counts[id] || 0) + 1;
       log(`Talentos (${plan.build}): ${Object.entries(counts).map(([k, v]) => `${TAL_NAME[k] || k} +${v}`).join(', ')}.`);
-    } else if (stop && points >= 1) {
-      log(`Talentos: ${stop}`);
+    }
+    if (stop && points >= 1) log(`Talentos: ${stop}.`);
+    else if (blocked.length && points >= 1) {
+      log(`Talentos: sobraram ${points} ponto(s); travados no jogo: ${[...new Set(blocked)].join(', ')}.`);
     }
     await sleep(500);
     await closePanels();

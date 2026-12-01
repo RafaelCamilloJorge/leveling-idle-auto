@@ -4,13 +4,14 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 
 | O quê | Como | Quando |
 |---|---|---|
-| Pontos de atributo | Status → **Distribuir pela build** (build escolhida) | Quando aparece o **+N** de pontos livres, e a cada 15 min |
+| Pontos de atributo | Status → **Usar build** (build escolhida) → **Confirmar (N)** | Quando aparece o **+N** de pontos livres, e a cada 15 min |
 | Talentos | Árvore de Talentos → aprende 1 nível por vez (duplo clique) seguindo o plano da build | A cada 20 min, quando há pontos |
 | Equipamento | Inventário → **Equipar melhores** (critério escolhido) | A cada 10 min |
 | Encantar | Forja → Encantamento, filtro **Só vestidas** + **Só as que ainda sobem** → **Encantar para +N**, só quando a tentativa é **Garantido** (100%, até +5). Para quando acaba a pedra ou o ouro | A cada 30 min |
 | Imbuir (**desligado** por padrão) | Forja → Imbuir, peças vestidas: nos slots **vazios ou expirados** aplica o **nível I** do primeiro imbuimento da lista (padrão: Frenesi, Força, Execução, Golpe Crítico, Ruptura) que tiver material. Nunca usa o Cristal, nunca troca um imbuimento ativo e para na reserva de ouro da loja | A cada 60 min |
 | Exército | Exército → **Montar melhor time**, **Equipar melhores** em cada sombra do time e vagas 5 e 6 de treino (sombras de rank melhor sobem de nível de graça, sem ouro) | A cada 30 min |
 | Área de caça | Caçadas → **Entrar no portal** da melhor área permitida (sozinho: a **★ Recomendada** ou a logo abaixo, a que render mais EXP/h; em party: veja abaixo) | A cada 20 min e ao subir de nível |
+| Modo Codex (**desligado** por padrão) | Codex → Monstros: pega a entrada mais antiga (até o seu nível) que ainda não deu os **pontos de talento** (espécie: 20 e 200 abates; variante rara: 1.º abate; chefe de faixa: 1 e 3) → **Ir caçar** → **Caçar** na rota aberta. Fica até pegar os pontos e passa para a próxima; sem nada pendente, volta para a área normal. Entrada sem marco novo em 1 h (rara ou chefe que não aparece) fica de fora por 24 h. Chefes de masmorra e de chave ficam de fora. Em party, quem decide é o líder, e o grupo vai junto | A cada 5 min enquanto tem entrada pendente; sem pendência, olha de novo em 6 h |
 | Expedições | Exército → Expedições → **Coletar tudo** e manda só as Sombras **de fora do time** (nunca as do time) no destino mais alto que cada uma aguenta | A cada 20 min |
 | Missões | Missões → **Resgatar** (Jornada do Caçador e objetivos diários prontos) | A cada 15 min |
 | Recompensa Diária | Recompensas Diárias → **Resgatar** | A cada 15 min |
@@ -122,6 +123,12 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.17.1** – Atualização do jogo na ficha do caçador: o "Distribuir pela build" virou **Usar build**, que só
+  preenche os pontos, e é o **Confirmar (N)** que distribui. A extensão não reconhecia a ficha aberta e não
+  conseguia fechá-la, o que também travava a Forja e o Correio.
+- **1.17.0** – Modo Codex (desligado por padrão). O Eco do Codex está desligado no jogo (a tabela da wiki mostra
+  "não" para todos os tipos), então os pontos de talento das entradas antigas só vêm de abates diretos. O modo
+  volta aos mapas antigos pelo **Ir caçar** do Codex, entrada por entrada, e depois retoma a área normal.
 - **1.16.1** – Talentos: um passo que o jogo não deixa aprender (pré-requisito, ramo ou escolha fechados) não
   trava mais o plano inteiro; a extensão pula o passo e gasta os pontos nos seguintes. Só guarda os pontos
   quando faltam pontos para o custo do próximo passo (o custo de cada nó agora vem em `talent-plans.js`). O log

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Leveling Idle - Auto Pontos & Equipar
 // @namespace    leveling-idle-auto
-// @version      1.16.1
+// @version      1.17.1
 // @description  Distribui pontos pela build, equipa os melhores itens, monta o melhor time do Exército e vai para a área de caça recomendada, sozinho.
 // @match        https://levelingidle2d.com.br/jogar*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
  * Como funciona
  * -------------
  * O script só clica nos botões que o próprio jogo já tem, como você faria na mão:
- *   - Status  -> "Distribuir pela build" (na build escolhida) -> confirma.
+ *   - Status  -> "Usar build" (na build escolhida) -> "Confirmar (N)".
  *   - Inventário -> "Equipar melhores" (com o critério escolhido) -> confirma.
  *   - Exército -> "Montar melhor time".
  *   - Caçadas -> "★ Recomendada" -> "Entrar no portal" (se não for a área atual).
@@ -79,6 +79,10 @@
     imbueOrder: 'Frenesi, Força, Execução, Golpe Crítico, Ruptura', // o primeiro que tiver material
     autoPromo: true,        // no limite do rank, tenta o teste de promoção (grátis, sem perder EXP)
     promoEveryMin: 30,
+    autoCodex: false,       // volta aos mapas antigos até pegar os pontos de talento do Codex
+    codexTarget: null,      // entrada atual: {id, name, done, since}
+    codexSkip: {},          // id -> até quando pular (sem rota aberta ou sem marco novo)
+    codexIdleUntil: 0,      // nada pendente: só olha o Codex de novo depois disto
     deathGuard: true,       // depois de mortes seguidas, caça uma área abaixo por um tempo
     deathLimit: 2,          // mortes...
     deathWindowMin: 15,     // ...dentro desta janela
@@ -193,6 +197,10 @@
 
   async function openStatus() {
     if (statusOpen()) return true;
+    if (charOpen()) { // ficha aberta em outra aba (Classe, Perfil)
+      const tab = findButton((t) => /^status( \d+)?$/.test(t));
+      if (tab) { click(tab); if (await waitFor(statusOpen, 2000)) return true; }
+    }
     // No IdleDeck (painel estreito) o menu CAÇADOR some e a tecla C simulada
     // não é aceita: o "+N" de pontos (.slHudPoints) e o selo de nível
     // (.slHudSeal) do cartão do personagem abrem o Status direto.
@@ -207,7 +215,10 @@
     }
     return !!(await waitFor(statusOpen, 4000));
   }
-  const statusOpen = () => findButton((t) => t === 'distribuir pela build');
+  // Ficha do caçador (janela "CAÇADOR", abas Status / Classe / Perfil). A aba Status tem
+  // section.slCharAttrs (pontos de atributo) e section.slCharBuilds (botões "Usar build").
+  const charOpen = () => visQ('.slCharHero, .slCharAttrs');
+  const statusOpen = () => visQ('.slCharAttrs');
 
   async function openInventory() {
     if (invOpen()) return true;
@@ -278,7 +289,7 @@
 
   async function closePanels() {
     for (let i = 0; i < 3; i++) {
-      if (!statusOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen() && !promoOpen()) break;
+      if (!charOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen() && !promoOpen() && !codexOpen()) break;
       pressKey('Escape', 'Escape');
       await sleep(350);
     }
@@ -306,23 +317,11 @@
     return m ? toNum(m[1]) : 0;
   }
 
-  // Lista as builds visíveis: [{name, button}]
+  // Builds da classe: article.slCharBuild com o nome em .slCharBuildName e o botão "Usar build".
   function readBuilds() {
-    const list = [];
-    for (const b of buttons()) {
-      if (norm(b.innerText) !== 'distribuir pela build') continue;
-      // sobe até o "card" da build (o bloco que tem as porcentagens STR/AGI/...)
-      let card = b.parentElement;
-      for (let i = 0; i < 6 && card; i++) {
-        const txt = card.innerText || '';
-        if (/%/.test(txt) && txt.length < 800) break;
-        card = card.parentElement;
-      }
-      const lines = (card ? card.innerText : '').split('\n').map((s) => s.trim()).filter(Boolean);
-      const name = lines.find((l) => norm(l) !== 'distribuir pela build') || `Build ${list.length + 1}`;
-      list.push({ name, button: b });
-    }
-    return list;
+    return [...document.querySelectorAll('article.slCharBuild')].filter(visible)
+      .map((a) => ({ name: (a.querySelector('.slCharBuildName')?.textContent || '').trim(), button: a.querySelector('button.slCharBuildBtn') }))
+      .filter((b) => b.name && b.button);
   }
 
   async function doPoints() {
@@ -341,17 +340,15 @@
 
     const chosen = builds.find((b) => norm(b.name) === norm(cfg.buildName))
       || builds.find((b) => isPreferred(b.name)) || builds[0];
-    const before = new Set(buttons().filter((b) => norm(b.innerText) === 'distribuir pela build'));
+    // "Usar build" só preenche o rascunho (nada é gasto); o "Confirmar (N)" do rascunho distribui.
     click(chosen.button);
-
-    // Diálogo de confirmação: um botão "Distribuir pela build" novo, ao lado de "Cancelar".
-    const confirm = await waitFor(() =>
-      buttons().find((b) => norm(b.innerText) === 'distribuir pela build' && !before.has(b)), 5000);
-    if (!confirm) { log('Confirmação da build não apareceu.'); await closePanels(); return; }
-    await waitFor(() => !confirm.disabled, 4000);
+    const confirm = await waitFor(() => { const b = visQ('button.slCharDraftOk'); return b && !b.disabled ? b : null; }, 5000);
+    if (!confirm) { log(`A build "${chosen.name}" não preencheu os pontos.`); await closePanels(); return; }
     await sleep(400);
     click(confirm);
-    log(`Distribuí ${free} ponto(s) pela build "${chosen.name}".`);
+    // Deu certo quando o rascunho some (o jogo só limpa o rascunho depois de gravar os pontos).
+    const ok = await waitFor(() => !visQ('.slCharDraft'), 6000);
+    log(ok ? `Distribuí ${free} ponto(s) pela build "${chosen.name}".` : `Cliquei em Confirmar na build "${chosen.name}", mas os pontos não foram gravados.`);
     await sleep(800);
     await closePanels();
   }
@@ -998,6 +995,12 @@
       return;
     }
 
+    // Modo Codex: enquanto houver pontos de talento pendentes em mapas antigos, ele escolhe a área.
+    if (cfg.autoCodex && !(cfg.deathGuard && Date.now() < (cfg.huntPauseUntil || 0))) {
+      const cap = Math.min(own0 || ownLevel() || 0, ...party);
+      if (cap > 0 && (await doCodex(cap))) return;
+    }
+
     // Abre as Caçadas na aba "Caçadas" e espera a trilha (ou o "Recomendada") aparecer.
     const openList = async () => {
       if (!(await openHunts())) return false;
@@ -1075,6 +1078,124 @@
     }
     log(`Nenhuma área até o Nv ${cap}${guardOn ? ' (trava de morte)' : ' (menor da party)'} está aberta para mim.`);
     await closePanels();
+  }
+
+  // Modo Codex. Os pontos de talento só vêm dos marcos de abate do Codex, e o Eco do Codex está
+  // desligado no jogo (a tabela da wiki mostra "não" para todos os tipos): as entradas antigas só
+  // andam com abates diretos. O modo volta aos mapas antigos pelo "Ir caçar" do Codex e fica em cada
+  // entrada até pegar os pontos dela. Depois a caçada normal volta para a área de sempre.
+  const CODEX_PTS = { normal: 2, raro: 1, chefeDaFaixa: 2 }; // marcos com ponto: 20/200, 1.º abate, 1/3
+  const CODEX_KIND = { normal: 'espécie', raro: 'variante rara', chefeDaFaixa: 'chefe de faixa' };
+  const CODEX_STALL_MS = 60 * 60000; // sem marco novo em 1 h (rara/chefe que não aparece): pula por 24 h
+  const CODEX_IDLE_MS = 6 * 3600000;
+  const codexOpen = () => visQ('.slCdxBody');
+  const openCodex = () => openFromGameMenu(/^codex\b/, /(^|\s)aventura$/, codexOpen, null);
+
+  // Entradas de monstro da lista: button.slCdxItem (data-id, data-kind), "Área 5 · 3/5" no <small>.
+  function codexEntries() {
+    return [...document.querySelectorAll('button.slCdxItem[data-kind]')].map((el, order) => {
+      const m = norm(el.querySelector('small')?.textContent).match(/(?:area|nv) (\d+)\D+(\d+)\/\d+/);
+      if (!m) return null;
+      const done = Number(m[2]);
+      return { id: el.dataset.id, kind: el.dataset.kind, name: (el.querySelector('b')?.textContent || '').trim(),
+        area: Number(m[1]), done, order, missing: Math.max(0, (CODEX_PTS[el.dataset.kind] || 0) - done) };
+    }).filter(Boolean);
+  }
+
+  // "Ir caçar" da entrada: entra na rota de caçada aberta (a recomendada antes das outras).
+  // Devolve {state: 'live' (já caço ali) | 'went' | 'none' (sem rota de caçada aberta), where}.
+  async function codexGo(e) {
+    if (!codexOpen() && !(await openCodex())) return { state: 'none' };
+    const item = document.querySelector(`button.slCdxItem[data-id="${CSS.escape(e.id)}"]`);
+    if (!item) return { state: 'none' };
+    item.click(); // na grade estreita a lista some quando o detalhe abre: o clique vale mesmo escondido
+    const go = await waitFor(() => (norm(visQ('.slCdxDetName')?.textContent) === norm(e.name) ? visQ('button.slCdxGoBtn') : null), 3000);
+    if (!go) return { state: 'none' };
+    click(go);
+    const pop = await waitFor(() => {
+      const p = visQ('.slCdxPopRoutes');
+      return p && !p.querySelector('.slCdxRouteLoading') && p.querySelector('.slCdxRoute, .slCdxRouteEmpty') ? p : null;
+    }, 6000);
+    if (!pop) return { state: 'none' };
+    const routes = [...pop.querySelectorAll('.slCdxRoute')];
+    const close = async () => {
+      const x = pop.querySelector('.slCdxPopClose');
+      if (x) click(x); else pressKey('Escape', 'Escape');
+      await sleep(400);
+    };
+    if (routes.some((r) => r.dataset.state === 'live')) { await close(); return { state: 'live' }; }
+    const open = routes.filter((r) => r.dataset.state !== 'locked')
+      .map((r) => ({ r, b: r.querySelector('button.slCdxRouteGo') }))
+      .filter(({ b }) => b && !b.disabled && norm(b.textContent) === 'cacar'); // "Abrir" = masmorra/chave: fica de fora
+    const pick = open.find(({ r }) => r.dataset.rec) || open[0];
+    if (!pick) { await close(); return { state: 'none' }; }
+    const where = [pick.r.querySelector('.slCdxRouteName'), pick.r.querySelector('.slCdxRouteMeta')]
+      .map((el) => (el ? el.textContent.trim() : '')).filter(Boolean).join(' · ');
+    await clickConfirm(pick.b);
+    return { state: 'went', where };
+  }
+
+  // Devolve true quando o Codex escolheu a área (aí a rotina normal de área fica de fora nesta rodada).
+  async function doCodex(cap) {
+    const now = Date.now();
+    if (now < (cfg.codexIdleUntil || 0)) return false;
+    if (!(await openCodex())) { log('Codex: não consegui abrir o painel.'); return false; }
+    const tab = visQ('.slCdxTab[data-cat="monsters"]');
+    if (tab && !tab.classList.contains('slCdxTabOn')) { click(tab); await sleep(500); }
+    // Sem busca nem filtro de status, a lista traz todas as entradas.
+    const search = document.querySelector('input.slCdxSearch');
+    if (search && search.value) { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); }
+    const all = [...document.querySelectorAll('.slCdxStatus button')].find((b) => /^todos\b/.test(norm(b.textContent)));
+    if (all) click(all);
+    await waitFor(() => document.querySelector('button.slCdxItem[data-kind]'), 4000);
+    await sleep(400);
+
+    const skip = cfg.codexSkip || {};
+    for (const id of Object.keys(skip)) if (skip[id] < now) delete skip[id];
+    const entries = codexEntries();
+    let t = cfg.codexTarget;
+    if (t) {
+      const cur = entries.find((e) => e.id === t.id);
+      if (!cur || !cur.missing) { log(`Codex: ${t.name} pronto, pontos de talento pegos.`); t = null; }
+      else if (cur.done > t.done) { t.done = cur.done; t.since = now; }
+      else if (now - t.since > CODEX_STALL_MS) {
+        skip[t.id] = now + 24 * 3600000;
+        log(`Codex: ${t.name} sem marco novo em 1 h; pulo por 24 h.`);
+        t = null;
+      }
+    }
+    const list = entries.filter((e) => e.missing && e.area <= cap && !skip[e.id])
+      .sort((a, b) => (t ? (b.id === t.id) - (a.id === t.id) : 0) || a.area - b.area || a.order - b.order);
+    let chosen = null;
+    let res = null;
+    for (const e of list.slice(0, 6)) {
+      res = await codexGo(e);
+      if (res.state !== 'none') { chosen = e; break; }
+      skip[e.id] = now + CODEX_IDLE_MS; // rota fechada (dificuldade, rank, evento): tenta de novo depois
+    }
+    cfg.codexSkip = skip;
+    if (!chosen) {
+      cfg.codexTarget = null;
+      if (!list.length) {
+        cfg.codexIdleUntil = now + CODEX_IDLE_MS;
+        log(`Codex: nenhum ponto de talento pendente até o Nv ${cap} (que eu consiga caçar). Volto para a caçada normal.`);
+      }
+      saveCfg();
+      await closePanels();
+      return false;
+    }
+    if (!t || t.id !== chosen.id) {
+      t = { id: chosen.id, name: chosen.name, done: chosen.done, since: now };
+      const pts = list.reduce((s, e) => s + e.missing, 0);
+      log(`Codex: ${res.state === 'live' ? 'já estou caçando' : 'fui caçar'} ${chosen.name} (${CODEX_KIND[chosen.kind]}, área ${chosen.area}, `
+        + `falta${chosen.missing > 1 ? 'm' : ''} ${chosen.missing} ponto${chosen.missing > 1 ? 's' : ''})${res.where ? ` em ${res.where}` : ''}. `
+        + `Pendentes até o Nv ${cap}: ${list.length} entradas, ${pts} pontos.`);
+    }
+    cfg.codexTarget = t;
+    saveCfg();
+    await sleep(800);
+    await closePanels();
+    return true;
   }
 
   // EXP/h: mede a área R (a Recomendada ou, em party, a melhor que abre para todos) e a logo
@@ -1590,7 +1711,9 @@
         await doPromotion();
         lastHunt = 0; // depois do teste o jogo leva para a cidade: volta a caçar na mesma rodada
       }
-      if (cfg.autoHunt && (force || levelUp || now - lastHunt > cfg.huntEveryMin * 60000)) {
+      // No modo Codex olha o progresso a cada 5 min: 200 abates num mapa antigo saem rápido.
+      const huntGap = cfg.autoCodex && cfg.codexTarget ? Math.min(5, cfg.huntEveryMin) : cfg.huntEveryMin;
+      if (cfg.autoHunt && (force || levelUp || now - lastHunt > huntGap * 60000)) {
         lastHunt = now;
         await doHunt();
       }
@@ -1763,6 +1886,7 @@
         <h4>Caçada</h4>
         <label>Ir para a área recomendada<input type="checkbox" data-k="autoHunt"></label>
         <label>Checar a cada (min)<input type="number" min="5" max="240" data-k="huntEveryMin"></label>
+        <label>Modo Codex: voltar a mapas antigos até pegar os pontos de talento<input type="checkbox" data-k="autoCodex"></label>
         <label>Comparar EXP/h com a área de baixo<input type="checkbox" data-k="expCompare"></label>
         <label>Medir cada área por (min)<input type="number" min="5" max="120" data-k="expSampleMin"></label>
         <label>Descer de área após mortes<input type="checkbox" data-k="deathGuard"></label>
@@ -1802,6 +1926,7 @@
         saveCfg();
         paintFab();
         setStatus(cfg.enabled ? 'ligado' : 'desligado');
+        if (k === 'autoCodex') { cfg.codexTarget = null; cfg.codexSkip = {}; cfg.codexIdleUntil = 0; saveCfg(); lastHunt = 0; }
         if (k === 'enabled' && cfg.enabled) { lastEquip = 0; lastPoints = 0; lastTeam = 0; lastHunt = 0; lastTalents = 0; lastRewards = 0; lastMail = 0; lastExped = 0; lastEnchant = 0; lastImbue = 0; tick(false); }
       });
       // não deixar as teclas do painel virarem atalho do jogo

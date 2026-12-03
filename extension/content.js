@@ -241,14 +241,20 @@
   // Abas do painel do Exército: button.slTab[data-tab="team" | "expedition"] (o texto fica de reserva).
   const armyTab = (id, re) => visQ(`.slTab[data-tab="${id}"]`) || findButton((t) => re.test(t));
 
-  // Itens dos menus do jogo (button.slGmItem com rótulo .slGmItemLabel).
-  // labelRe pode ser o id do painel (data-id do item, ex.: 'mail') ou um regex do rótulo.
-  const menuItem = (labelRe, needVisible) => [...document.querySelectorAll('button.slGmItem')].find((b) => {
+  // Itens dos menus do jogo: button.slGmItem (menu completo, rótulo .slGmItemLabel) e
+  // button.slHudDrawerItem (gaveta do dock do HUD, rótulo .slHudDrName). Os dois têm data-id = id do painel.
+  // labelRe pode ser o id do painel (data-id do item, ex.: 'mail') ou um regex do rótulo. Prefira o id:
+  // na gaveta o rótulo vem colado no contador de pendências ("Talentos5").
+  const MENU_ITEMS = 'button.slGmItem, button.slHudDrawerItem';
+  const menuItem = (labelRe, needVisible) => [...document.querySelectorAll(MENU_ITEMS)].find((b) => {
     if (typeof labelRe === 'string') return b.dataset.id === labelRe && (!needVisible || visible(b));
-    const lbl = b.querySelector('.slGmItemLabel') || b;
+    const lbl = b.querySelector('.slGmItemLabel, .slHudDrName') || b;
     return labelRe.test(norm(lbl.innerText || lbl.textContent)) && (!needVisible || visible(b));
   }) || null;
-  const anyMenuOpen = () => [...document.querySelectorAll('button.slGmItem')].some(visible);
+  const anyMenuOpen = () => [...document.querySelectorAll(MENU_ITEMS)].some(visible);
+  // Dock do HUD (30/11): um button.slHudDockBtn por categoria (aria-label "Caçador", "Social"...) abre a gaveta.
+  const dockBtn = (categoryRe) => [...document.querySelectorAll('button.slHudDockBtn')]
+    .find((b) => categoryRe.test(norm(b.getAttribute('aria-label') || b.textContent))) || null;
   let menuOpener = null; // botão que abriu o menu (clicar de novo fecha; Escape não fecha)
 
   // Abre um painel pelo menu do jogo. No layout largo o menu tem abas por categoria
@@ -263,7 +269,8 @@
       direct.click();
       if (await waitFor(isOpen, 3000)) return true;
     }
-    const opener = findButton((t) => categoryRe.test(t))
+    const dock = dockBtn(categoryRe);
+    const opener = dock || findButton((t) => categoryRe.test(t))
       || buttons(document.querySelector('.slHudMenu') || document.createElement('div'))[0];
     if (opener) {
       menuOpener = opener;
@@ -273,19 +280,19 @@
         click(item);
         if (await waitFor(isOpen, 4000)) return true;
       }
-      if (anyMenuOpen()) { pressKey('Escape', 'Escape'); await sleep(300); }
+      // A gaveta do dock fecha clicando no botão de novo; o menu completo fecha com Escape.
+      if (anyMenuOpen()) { if (dock) click(dock); else pressKey('Escape', 'Escape'); await sleep(300); }
     }
     if (hotkey) pressKey(hotkey[0], hotkey[1]);
     return !!(await waitFor(isOpen, 3000));
   }
 
-  const armyMenuItem = (needVisible) => menuItem(/^exercito\b/, needVisible);
-  const openArmy = () => openFromGameMenu(/^exercito\b/, /(^|\s)cacador$/, armyOpen, ['h', 'KeyH']);
+  const openArmy = () => openFromGameMenu('shadows', /(^|\s)cacador$/, armyOpen, ['h', 'KeyH']);
 
   // Caçadas: painel com o botão "★ Recomendada" e o "Entrar no portal" da área escolhida.
   const huntRecBtn = () => findButton((t) => t.length < 20 && /recomendada$/.test(t));
   const huntsOpen = () => huntRecBtn();
-  const openHunts = () => openFromGameMenu(/^cacadas\b/, /(^|\s)aventura$/, huntsOpen, ['m', 'KeyM']);
+  const openHunts = () => openFromGameMenu('hunts', /(^|\s)aventura$/, huntsOpen, ['m', 'KeyM']);
 
   async function closePanels() {
     for (let i = 0; i < 3; i++) {
@@ -395,7 +402,7 @@
   //     (100%, até +5). Acima disso a falha gasta a pedra: isso fica com o jogador.
   // ---------------------------------------------------------------------------
   const forgeOpen = () => visQ('.slForgeTabs');
-  const openForge = () => openFromGameMenu(/^forja\b/, /(^|\s)cacador$/, forgeOpen, null);
+  const openForge = () => openFromGameMenu('forge', /(^|\s)cacador$/, forgeOpen, null);
   const forgeList = () => document.querySelector('.slForgeList');
   const forgeIdle = () => { const l = forgeList(); return l && l.getAttribute('aria-busy') !== 'true' ? l : null; };
   const forgeItems = () => [...(forgeList() ? forgeList().querySelectorAll('.slForgeTile, .slForgeRow') : [])].filter(visible);
@@ -853,7 +860,9 @@
   // ---------------------------------------------------------------------------
   // A árvore é um SVG: cada nó é um g.slTalNode com data-senda, data-estado
   // (complete | progress | available | locked), data-fechado (escolha/ramo fechado)
-  // e o rótulo "a/b" ou "MAX". Duplo clique no nó aprende 1 nível, sem confirmação.
+  // e o rótulo "a/b" ou "MAX". Desde 30/11 o clique no nó monta um plano (section.slTalPlano):
+  // uma li.slTalPlanoLinha por talento com − "a/b" + (.slTalPasso), modo Cheio/Mínimo
+  // (button.slTalPlanoModo), Limpar e "Confirmar (N)" (button.slTalInvestir). Nada é gasto antes de confirmar.
   const PLANS = window.__lvlTalentPlans || null;
   const TREE_OF = window.__lvlTalentTree || {};
   const TAL_NAME = window.__lvlTalentName || {};
@@ -862,7 +871,7 @@
 
   const talTabs = () => [...document.querySelectorAll('.slTalTab')].filter(visible);
   const talOpen = () => (talTabs().length ? talTabs()[0] : null);
-  const openTalents = () => openFromGameMenu(/^talentos\b/, /(^|\s)cacador$/, talOpen, ['k', 'KeyK']);
+  const openTalents = () => openFromGameMenu('talents', /(^|\s)cacador$/, talOpen, ['k', 'KeyK']);
 
   // Pontos para gastar: o título das abas diz "N ponto(s) para gastar" (os pontos valem para todas).
   function talPoints() {
@@ -911,6 +920,48 @@
     return null;
   }
 
+  // Linha do plano do jogo para o talento (o ícone usa o mesmo sprite do nó).
+  const talLine = (id) => [...document.querySelectorAll('li.slTalPlanoLinha')].find((li) =>
+    (li.querySelector('img.slTalPlanoIco')?.getAttribute('src') || '').split('?')[0].endsWith(`/${id}.png`)) || null;
+  const talLineLevel = (li) => Number(((li && li.querySelector('.slTalPasso output')?.textContent) || '').match(/(\d+)\s*\//)?.[1] || 0);
+  const talPlanShown = () => { const s = document.querySelector('section.slTalPlano'); return s && !s.hidden ? s : null; };
+  async function talClearPlan() {
+    const b = document.querySelector('button.slTalPlanoLimpar');
+    if (talPlanShown() && b && !b.disabled) { b.click(); await waitFor(() => !talPlanShown(), 1500); }
+  }
+
+  // Sobe o talento até `target` pelo plano do jogo: clique no nó, modo Mínimo (+1 nível e só o caminho
+  // obrigatório), + até o nível do passo e Confirmar. Devolve o nível novo, 'faltam' ou null (travado/recusado).
+  async function talLearn(g, id, lvl, target) {
+    g.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+    let li = await waitFor(() => talLine(id), 2000);
+    const min = [...document.querySelectorAll('button.slTalPlanoModo')].find((b) => /^minimo/.test(norm(b.textContent)));
+    if (li && min && !min.disabled && min.getAttribute('aria-pressed') !== 'true') {
+      min.click();
+      await waitFor(() => min.getAttribute('aria-pressed') === 'true', 1000);
+      li = talLine(id);
+    }
+    while (li && talLineLevel(li) < target) {
+      const plus = [...li.querySelectorAll('.slTalPasso button')].pop(); // − vem antes do +
+      if (!plus || plus.disabled) break; // o jogo desliga o + quando faltam pontos
+      const before = talLineLevel(li);
+      plus.click();
+      if (!(await waitFor(() => talLineLevel(talLine(id)) > before, 1000))) break;
+      li = talLine(id);
+    }
+    const inv = document.querySelector('button.slTalInvestir');
+    if (!li || talLineLevel(li) <= lvl || !inv || inv.disabled) {
+      const why = norm(document.querySelector('.slTalPlano .slTalMotivo')?.textContent || '');
+      await talClearPlan();
+      return /^faltam/.test(why) ? 'faltam' : null;
+    }
+    inv.click();
+    // O plano só some quando o servidor aceita; recusado, ele fica na tela.
+    const ok = await waitFor(() => !talPlanShown() && talLevel(talNode(id)) > lvl, 6000, 200);
+    if (!ok) { await talClearPlan(); return null; }
+    return talLevel(talNode(id));
+  }
+
   function talPlanFor(cls) {
     const list = PLANS && PLANS[cls];
     if (!list || !list.length) return null;
@@ -930,6 +981,7 @@
     if (!plan) { log('Não achei o plano de talentos da classe.'); await closePanels(); return; }
     if (cfg.talentPlanSeen !== plan.build) { cfg.talentPlanSeen = plan.build; saveCfg(); renderTalentSelect(); }
     if (points < 1) { await closePanels(); return; }
+    await talClearPlan(); // plano que ficou de outra vez (manual ou recusado)
 
     const learned = [];
     const blocked = []; // passos que o jogo não deixa aprender (pré-requisito, ramo ou escolha fechados)
@@ -938,31 +990,23 @@
       if (points < 1) break;
       const [id, lvlStr] = step.split(':');
       const target = Number(lvlStr);
-      let g = await talFind(id);
+      const g = await talFind(id);
       if (!g) continue;
-      let lvl = talLevel(g);
-      while (lvl < target && points > 0) {
-        const name = TAL_NAME[id] || id;
-        if (g.hasAttribute('data-fechado') || g.getAttribute('data-estado') === 'locked') { blocked.push(name); break; }
-        // Sem pontos para o custo deste nível: guarda os pontos para ele (a ordem do plano importa,
-        // ex.: Estilhaçar antes da Fundação), em vez de gastar em outro passo.
-        const cost = TAL_COST[id] || 1;
-        if (points < cost) { stop = `faltam pontos para ${name} (custa ${cost}, tenho ${points})`; break; }
-        g.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-        const ok = await waitFor(() => {
-          const ng = talNode(id);
-          return ng && talLevel(ng) > lvl ? ng : null;
-        }, 3000, 200);
-        // Com pontos suficientes e mesmo assim não subiu: passo travado, segue para o próximo
-        // (antes parava tudo aqui e os pontos ficavam parados).
-        if (!ok) { blocked.push(name); break; }
-        g = ok;
-        lvl = talLevel(g);
-        learned.push(id);
-        await sleep(jitter(350));
-        points = talPoints();
-      }
-      if (stop) break;
+      const lvl = talLevel(g);
+      if (lvl >= target) continue;
+      const name = TAL_NAME[id] || id;
+      if (g.hasAttribute('data-fechado') || g.getAttribute('data-estado') === 'locked') { blocked.push(name); continue; }
+      // Sem pontos para o custo deste nível: guarda os pontos para ele (a ordem do plano importa,
+      // ex.: Estilhaçar antes da Fundação), em vez de gastar em outro passo.
+      const cost = TAL_COST[id] || 1;
+      if (points < cost) { stop = `faltam pontos para ${name} (custa ${cost}, tenho ${points})`; break; }
+      const got = await talLearn(g, id, lvl, target);
+      if (got === 'faltam') { stop = `faltam pontos para ${name}`; break; }
+      // Com pontos suficientes e mesmo assim não subiu: passo travado, segue para o próximo.
+      if (!got) { blocked.push(name); continue; }
+      for (let i = lvl; i < Math.min(got, target); i++) learned.push(id);
+      await sleep(jitter(350));
+      points = talPoints();
     }
     if (learned.length) {
       const counts = {};
@@ -1089,7 +1133,7 @@
   const CODEX_STALL_MS = 60 * 60000; // sem marco novo em 1 h (rara/chefe que não aparece): pula por 24 h
   const CODEX_IDLE_MS = 6 * 3600000;
   const codexOpen = () => visQ('.slCdxBody');
-  const openCodex = () => openFromGameMenu(/^codex\b/, /(^|\s)aventura$/, codexOpen, null);
+  const openCodex = () => openFromGameMenu('codex', /(^|\s)aventura$/, codexOpen, null);
 
   // Entradas de monstro da lista: button.slCdxItem (data-id, data-kind), "Área 5 · 3/5" no <small>.
   function codexEntries() {

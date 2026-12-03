@@ -5,7 +5,7 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 | O quê | Como | Quando |
 |---|---|---|
 | Pontos de atributo | Status → **Usar build** (build escolhida) → **Confirmar (N)** | Quando aparece o **+N** de pontos livres, e a cada 15 min |
-| Talentos | Árvore de Talentos → aprende 1 nível por vez (duplo clique) seguindo o plano da build | A cada 20 min, quando há pontos |
+| Talentos | Árvore de Talentos → clique no nó, modo **Mínimo**, **+** até o nível do passo e **Confirmar (N)**, seguindo o plano da build | A cada 20 min, quando há pontos |
 | Equipamento | Inventário → **Equipar melhores** (critério escolhido) | A cada 10 min |
 | Encantar | Forja → Encantamento, filtro **Só vestidas** + **Só as que ainda sobem** → **Encantar para +N**, só quando a tentativa é **Garantido** (100%, até +5). Para quando acaba a pedra ou o ouro | A cada 30 min |
 | Imbuir (**desligado** por padrão) | Forja → Imbuir, peças vestidas: nos slots **vazios ou expirados** aplica o **nível I** do primeiro imbuimento da lista (padrão: Frenesi, Força, Execução, Golpe Crítico, Ruptura) que tiver material. Nunca usa o Cristal, nunca troca um imbuimento ativo e para na reserva de ouro da loja | A cada 60 min |
@@ -118,11 +118,17 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
   e `"version"` no `manifest.json`.
 - Teste no IdleDeck com **Recarregar da pasta** e confira o log no painel **AUTO**.
 - O jogo usa classes CSS como `.slHudPoints` (o "+N" de pontos), `.slInvBestBtn`
-  (Equipar melhores), `.slShBestBtn` (Montar melhor time), `.slHuntAccBad` (Precisão insuficiente) e `button.slGmItem` (itens do
-  Menu do Caçador). Se o jogo mudar, é por aí que algo quebra.
+  (Equipar melhores), `.slShBestBtn` (Montar melhor time), `.slHuntAccBad` (Precisão insuficiente), `button.slGmItem` (itens do
+  menu completo) e `button.slHudDockBtn` / `button.slHudDrawerItem` (dock do HUD e sua gaveta). Se o jogo mudar, é por aí que algo quebra.
 
 ## Histórico
 
+- **1.17.2** – Atualização do jogo no HUD e nos Talentos:
+  - O menu virou um dock com uma gaveta por categoria (Caçador, Social...). A extensão abre os painéis pela
+    gaveta, achando o item pelo id do painel. Antes, a Forja e o Correio não abriam.
+  - Nos Talentos, o duplo clique deixou de aprender. Agora o clique no nó monta um plano, que só vale depois do
+    **Confirmar (N)**. A extensão usa o modo **Mínimo**, sobe com **+** até o nível do passo e confirma. Antes,
+    todos os passos apareciam como travados e os pontos ficavam parados.
 - **1.17.1** – Atualização do jogo na ficha do caçador: o "Distribuir pela build" virou **Usar build**, que só
   preenche os pontos, e é o **Confirmar (N)** que distribui. A extensão não reconhecia a ficha aberta e não
   conseguia fechá-la, o que também travava a Forja e o Correio.

@@ -16,6 +16,8 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 | Missões | Missões → **Resgatar** (Jornada do Caçador e objetivos diários prontos) | A cada 15 min |
 | Recompensa Diária | Recompensas Diárias → **Resgatar** | A cada 15 min |
 | Correio | Correio → **Reivindicar tudo** (e de novo ~1 min depois de resgatar a Diária) | A cada 15 min |
+| Passe do Reino | Eventos → Passe do Reino → aba **Trilha** → **Resgatar tudo (N)** (a Honra vem da caça). Fora da temporada o item some do menu e a extensão pula | A cada 15 min |
+| Coleções | Caçador → Coleções → **Registrar todos · N** → **Registrar N**: cada registro **consome a peça** e dá vida e defesa para sempre. Roda o **Equipar melhores** antes, e o próprio jogo nunca põe as peças vestidas (caçador e sombras) nem as travadas, e deixa de fora as Lendárias ou melhores, encantadas, com gema ou de presente | A cada 30 min |
 | Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), vende as peças **Comum/Incomum** que sobram (opcional), completa poção de vida, poção de mana, Reviver (o maior tamanho liberado no nível) e **Essência de Extração** até a meta numa compra só por item, respeitando uma reserva de ouro, e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
 | Promoção de rank | No limite do rank ("Promoção necessária" no HUD): menu → **Promoção** → **Iniciar teste**, espera o resultado, fecha o aviso e volta para a caçada. Tentar é grátis e não tira EXP; a morte no teste não conta na trava de morte | A cada 30 min, só no limite do rank |
 
@@ -123,6 +125,9 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.18.0** – Duas tarefas novas: **Passe do Reino** (resgata os prêmios da trilha junto com Missões, Diária e
+  Correio) e **Coleções** (registra as peças prontas no Arsenal: vida e defesa para sempre). As Coleções vêm
+  ligadas e podem ser desligadas em AUTO → Equipamento.
 - **1.17.3** – Missões (atualização do jogo de 09/12): na Jornada, o **Resgatar** só aparece no passo aberto, e o
   próximo passo pronto fica fechado depois de cada resgate. A extensão abre o passo pronto, resgata e repete, inclusive
   o **Resgatar prêmio** do capítulo. Depois passa na aba **Objetivos diários**, se ela tiver contador. Antes, nada da

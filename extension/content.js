@@ -68,8 +68,10 @@
     autoTalents: true,      // investe os pontos de talento pelo plano da build
     talentBuild: '',        // '' = mesmo nome da build de atributos (ou a 1ª da classe)
     talentsEveryMin: 20,
-    autoRewards: true,      // resgata Missões, Diária e Correio
+    autoRewards: true,      // resgata Missões, Diária, Correio e Passe do Reino
     rewardsEveryMin: 15,
+    autoCollections: true,  // "Registrar todos" das Coleções (consome peças que sobram; o jogo protege as valiosas)
+    collectionsEveryMin: 30,
     autoExped: true,        // coleta e manda Sombras de fora do time em expedição
     expedEveryMin: 20,
     autoEnchant: true,      // encanta as peças vestidas só enquanto for "Garantido" (até +5)
@@ -296,7 +298,7 @@
 
   async function closePanels() {
     for (let i = 0; i < 3; i++) {
-      if (!charOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen() && !promoOpen() && !codexOpen()) break;
+      if (!charOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen() && !promoOpen() && !codexOpen() && !colOpen()) break;
       pressKey('Escape', 'Escape');
       await sleep(350);
     }
@@ -711,7 +713,9 @@
   const msnOpen = () => visQ('.slMsnDaily, .slMsnJourney, .slMsnCards');
   const dailyOpen = () => visQ('.drwToday');
   const mailOpen = () => visQ('.slMailClaimAll, .slMailSummary');
-  const rewardsPanelOpen = () => msnOpen() || dailyOpen() || mailOpen();
+  const passOpen = () => visQ('.bp');
+  const colOpen = () => visQ('.slCol');
+  const rewardsPanelOpen = () => msnOpen() || dailyOpen() || mailOpen() || passOpen();
   const openMissions = () => openFromGameMenu('missions', /(^|\s)cacador$/, msnOpen, ['j', 'KeyJ']);
   const openMail = () => openFromGameMenu('mail', /(^|\s)social$/, mailOpen, null);
   async function openDaily() {
@@ -781,6 +785,45 @@
       const r = visQ('.slMailResult');
       log('Correio: reivindiquei tudo.' + (r && r.classList.contains('slMailResultWarn') ? ' (mochila cheia: parte ficou lá)' : ''));
       await sleep(800);
+    }
+    await closePanels();
+  }
+
+  // Passe do Reino (09/12): a Honra vem da caça; na aba Trilha, "Resgatar tudo (N)" pega os prêmios liberados.
+  const openPass = () => openFromGameMenu('passe-reino', /(^|\s)eventos$/, passOpen, null);
+  async function doPass() {
+    if (!(await openPass())) { await closePanels(); return; } // passe fora da temporada: o item some do menu
+    const trilha = await waitFor(() => [...document.querySelectorAll('.bpAbas [role=tab]')].find((x) => /^trilha/.test(norm(x.innerText))), 3000);
+    if (trilha && !trilha.classList.contains('slTabOn')) { click(trilha); await sleep(400); }
+    const b = await waitFor(() => { const x = visQ('.bpBarraTrilha button'); return x && !x.disabled ? x : null; }, 2500);
+    if (b) {
+      const n = (norm(b.innerText).match(/\((\d+)\)/) || [])[1] || '?';
+      click(b);
+      await sleep(1500);
+      log(`Passe do Reino: resgatei ${n} prêmio(s).`);
+    }
+    await closePanels();
+  }
+
+  // Coleções (09/12): "Registrar todos · N" abre a lista das peças que preenchem um registro e as consome.
+  // O jogo nunca põe as vestidas (caçador e sombras) nem as travadas, e deixa de fora por padrão as
+  // Lendárias ou melhores, as encantadas, as com gema e as de presente. A extensão não mexe nessa escolha.
+  const openCollections = () => openFromGameMenu('collections', /(^|\s)cacador$/, colOpen, ['l', 'KeyL']);
+  async function doCollections() {
+    if (!(await openCollections())) { await closePanels(); return; } // Coleções fora do ar neste servidor
+    const auto = await waitFor(() => visQ('button.slColAutoBtn'), 4000); // só aparece com registro pronto
+    if (auto) {
+      click(auto);
+      const go = await waitFor(() => findButton((t, x) => /^registrar \d+$/.test(t) && !x.disabled), 6000);
+      if (go) {
+        const n = norm(go.innerText).match(/\d+/)[0];
+        click(go);
+        await sleep(1500);
+        log(`Coleções: registrei ${n} peça(s) no Arsenal.`);
+      } else {
+        const later = findButton((t) => t === 'agora nao'); // nada além das protegidas
+        if (later) { click(later); await sleep(400); }
+      }
     }
     await closePanels();
   }
@@ -1689,6 +1732,7 @@
   let lastStats = 0;
   let lastImbue = 0;
   let lastPromo = 0;
+  let lastCollections = 0;
   let mailSoon = 0;
 
   function readLevel() {
@@ -1737,6 +1781,12 @@
         lastTeam = now;
         await doTeam();
       }
+      // Coleções depois do equipamento: uma peça melhor que acabou de cair é vestida antes, e vestida nunca é registrada.
+      if (cfg.autoCollections && (force || now - lastCollections > cfg.collectionsEveryMin * 60000)) {
+        lastCollections = now;
+        if (cfg.autoEquip && lastEquip !== now) { lastEquip = now; await doEquip(); }
+        await doCollections();
+      }
       // Forja antes das Missões: "Encante um item até +1" já sai resgatado na mesma rodada.
       if (cfg.autoEnchant && (force || now - lastEnchant > cfg.enchantEveryMin * 60000)) {
         lastEnchant = now;
@@ -1755,6 +1805,7 @@
         lastRewards = now;
         await doMissions();
         await doDaily();
+        await doPass();
       }
       if (cfg.autoRewards && (force || (mailSoon && now > mailSoon) || now - lastMail > cfg.rewardsEveryMin * 60000)) {
         lastMail = now;
@@ -1930,6 +1981,8 @@
         <label>Imbuir vestidas (nível I)<input type="checkbox" data-k="autoImbue"></label>
         <label>A cada (min)<input type="number" min="15" max="720" data-k="imbueEveryMin"></label>
         <label>Ordem do imbuimento<input type="text" data-k="imbueOrder"></label>
+        <label>Registrar prontos nas Coleções<input type="checkbox" data-k="autoCollections"></label>
+        <label>A cada (min)<input type="number" min="10" max="720" data-k="collectionsEveryMin"></label>
         <h4>Promoção de rank</h4>
         <label>Tentar o teste no limite do rank<input type="checkbox" data-k="autoPromo"></label>
         <label>A cada (min)<input type="number" min="10" max="240" data-k="promoEveryMin"></label>
@@ -1940,7 +1993,7 @@
         <label>Vagas para treinar sombra<input type="checkbox" data-k="shadowTrainee"></label>
         <label>Quantas (1 = vaga 6, 2 = vagas 5 e 6)<input type="number" min="1" max="2" data-k="traineeSlots"></label>
         <h4>Recompensas</h4>
-        <label>Resgatar Missões, Diária e Correio<input type="checkbox" data-k="autoRewards"></label>
+        <label>Resgatar Missões, Diária, Correio e Passe<input type="checkbox" data-k="autoRewards"></label>
         <label>A cada (min)<input type="number" min="5" max="240" data-k="rewardsEveryMin"></label>
         <label>Expedições (só fora do time)<input type="checkbox" data-k="autoExped"></label>
         <label>A cada (min)<input type="number" min="5" max="240" data-k="expedEveryMin"></label>
@@ -1988,7 +2041,7 @@
         paintFab();
         setStatus(cfg.enabled ? 'ligado' : 'desligado');
         if (k === 'autoCodex') { cfg.codexTarget = null; cfg.codexSkip = {}; cfg.codexIdleUntil = 0; saveCfg(); lastHunt = 0; }
-        if (k === 'enabled' && cfg.enabled) { lastEquip = 0; lastPoints = 0; lastTeam = 0; lastHunt = 0; lastTalents = 0; lastRewards = 0; lastMail = 0; lastExped = 0; lastEnchant = 0; lastImbue = 0; tick(false); }
+        if (k === 'enabled' && cfg.enabled) { lastEquip = 0; lastPoints = 0; lastTeam = 0; lastHunt = 0; lastTalents = 0; lastRewards = 0; lastMail = 0; lastExped = 0; lastEnchant = 0; lastImbue = 0; lastCollections = 0; tick(false); }
       });
       // não deixar as teclas do painel virarem atalho do jogo
       el.addEventListener('keydown', (e) => e.stopPropagation());

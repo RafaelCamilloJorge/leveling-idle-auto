@@ -123,6 +123,10 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.17.3** – Missões (atualização do jogo de 09/12): na Jornada, o **Resgatar** só aparece no passo aberto, e o
+  próximo passo pronto fica fechado depois de cada resgate. A extensão abre o passo pronto, resgata e repete, inclusive
+  o **Resgatar prêmio** do capítulo. Depois passa na aba **Objetivos diários**, se ela tiver contador. Antes, nada da
+  Jornada era resgatado.
 - **1.17.2** – Atualização do jogo no HUD e nos Talentos:
   - O menu virou um dock com uma gaveta por categoria (Caçador, Social...). A extensão abre os painéis pela
     gaveta, achando o item pelo id do painel. Antes, a Forja e o Correio não abriam.

@@ -725,13 +725,30 @@
     if (!(await openMissions())) { log('Não consegui abrir as Missões.'); await closePanels(); return; }
     await sleep(600);
     let n = 0;
-    // A Jornada passa para o próximo passo depois de cada resgate: repete enquanto houver.
-    for (let i = 0; i < 12; i++) {
-      const b = buttons(document).find((x) => !x.disabled && x.closest('.slMsnActions, .slMsnCard')
-        && /^resgatar\b/.test(norm(x.innerText)));
-      if (!b) break;
-      click(b); n++;
-      await sleep(jitter(1100));
+    // Abas Jornada e Objetivos diários (09/12). Na Jornada só o passo aberto mostra o Resgatar
+    // e, depois de cada resgate, o próximo passo pronto fica fechado: abre ele e repete.
+    const claimBtn = () => buttons(document).find((x) => !x.disabled && x.closest('.slMsn')
+      && /^resgatar\b/.test(norm(x.innerText))) || null;
+    const msnTab = (re) => [...document.querySelectorAll('.slMsn [role=tab]')].find((x) => re.test(norm(x.innerText))) || null;
+    for (const re of [/^jornada/, /^objetivos/]) {
+      const t = msnTab(re);
+      if (t && !t.classList.contains('slTabOn')) {
+        if (!t.querySelector('.slMsnBadge')) continue; // o contador da aba só aparece com algo para resgatar
+        click(t);
+        if (!(await waitFor(() => msnTab(re)?.classList.contains('slTabOn'), 1500))) continue;
+        await sleep(300);
+      }
+      for (let i = 0; i < 12; i++) {
+        let b = claimBtn();
+        if (!b) {
+          const head = document.querySelector('.slMsn li.slMsnStep.is-ready:not(.is-open) button.slMsnStepHead');
+          if (!head) break;
+          click(head);
+          if (!(b = await waitFor(claimBtn, 1500))) break;
+        }
+        click(b); n++;
+        await sleep(jitter(1100));
+      }
     }
     if (n) log(`Missões: resgatei ${n} recompensa(s).`);
     await closePanels();

@@ -96,6 +96,9 @@
     shopRevive: 20,         // Reviver Grande
     shopEssence: 1000,      // Essência de Extração (ARISE), 1 de ouro cada: mínimo; sobe com os abates/h medidos
     shopSellJunk: false,    // vende ao Brok as peças Comum e Incomum que sobram na mochila
+    shopSellRareDups: true, // vende ao Brok as peças Raras repetidas (fica a de maior nível de cada nome)
+    shopRareCap: false,     // além disso, deixa no máximo shopRareMax peças Raras na mochila
+    shopRareMax: 50,
     lastKph: 0,
     shopGoldReserve: 20000, // nunca deixa o ouro cair abaixo disto
     lastShop: 0,
@@ -1099,13 +1102,9 @@
       return;
     }
 
-    // Modo Codex: enquanto houver pontos de talento pendentes em mapas antigos, ele escolhe a área.
-    if (cfg.autoCodex && !(cfg.deathGuard && Date.now() < (cfg.huntPauseUntil || 0))) {
-      const cap = Math.min(own0 || ownLevel() || 0, ...party);
-      if (cap > 0 && (await doCodex(cap))) return;
-    }
-
     // Abre as Caçadas na aba "Caçadas" e espera a trilha (ou o "Recomendada") aparecer.
+    // O painel reabre na aba de dificuldade da caçada atual: volta para a escolhida (dif).
+    let dif = null;
     const openList = async () => {
       if (!(await openHunts())) return false;
       await sleep(500);
@@ -1113,8 +1112,29 @@
       if (tab) { click(tab); await sleep(400); }
       await waitFor(() => huntAreaNodes().length || huntRecBtn(), 2500);
       await showTrail();
+      if (dif) await selectDif(dif);
       return true;
     };
+
+    // Numa masmorra, chefe de chave ou Fenda nenhuma área é a "atual" e o quadro "Caçando agora" some:
+    // aí não troca de área (nem o Codex), para não tirar o grupo da corrida da auto-masmorra.
+    if (inHunt()) {
+      if (!(await openList())) { log('Não consegui abrir as Caçadas.'); await closePanels(); return; }
+      const wasIn = inDungeon;
+      inDungeon = !(await waitFor(() => visQ('.slAtlasLive'), 2000));
+      if (inDungeon) {
+        if (!wasIn) log('Caçada: estou numa masmorra, chefe de chave ou Fenda; não troco de área até sair.');
+        await closePanels();
+        return;
+      }
+    } else inDungeon = false;
+
+    // Modo Codex: enquanto houver pontos de talento pendentes em mapas antigos, ele escolhe a área.
+    if (cfg.autoCodex && !(cfg.deathGuard && Date.now() < (cfg.huntPauseUntil || 0))) {
+      const cap = Math.min(own0 || ownLevel() || 0, ...party);
+      if (cap > 0 && (await doCodex(cap))) return;
+    }
+
     if (!(await openList())) { log('Não consegui abrir as Caçadas.'); await closePanels(); return; }
 
     // Trava de morte ativa: usa a trilha com o limite 5 níveis abaixo (uma área a menos).
@@ -1159,6 +1179,7 @@
     const own = own0 || ownLevel();
     const cap = Math.min(own || Infinity, ...party) - (guardOn ? 5 : 0);
     if (!Number.isFinite(cap)) { log('Não consegui ler o meu nível nas Caçadas.'); await closePanels(); return; }
+    dif = await pickDifficulty(cap);
     const nodes = huntAreaNodes();
     const live = nodes.find((n) => n.state === 'live');
     const wanted = nodes.filter((n) => n.start <= cap && n.state !== 'locked').sort((a, b) => b.start - a.start);
@@ -1454,6 +1475,30 @@
       .filter(Boolean);
   }
 
+  // Abas de dificuldade da trilha (Normal, Difícil, Pesadelo, Infernal, Monarca): button.slAtlasRank[data-dif],
+  // trancada pelo nível com .slAtlasRankLocked. Cada aba continua a régua (Normal 1-70, Difícil 71-140, Pesadelo
+  // 141-210...) e a trilha só mostra as áreas da aba escolhida. O painel abre na aba da caçada atual: sem isto
+  // a party ficava presa no topo do Normal.
+  const difTabs = () => [...document.querySelectorAll('button.slAtlasRank')].filter(visible);
+  async function selectDif(dif) {
+    await showTrail(); // na grade a ficha da área esconde as abas
+    const t = difTabs().find((b) => b.dataset.dif === dif);
+    if (!t) return false;
+    if (t.classList.contains('slAtlasRankOn')) return true;
+    click(t);
+    if (!(await waitFor(() => difTabs().some((b) => b.dataset.dif === dif && b.classList.contains('slAtlasRankOn')), 2500))) return false;
+    await sleep(300);
+    return true;
+  }
+  // A aba mais alta liberada para o meu nível que tem área aberta até o limite (null = trilha sem abas).
+  async function pickDifficulty(cap) {
+    const difs = difTabs().filter((b) => !b.classList.contains('slAtlasRankLocked')).map((b) => b.dataset.dif).reverse();
+    for (const d of difs) {
+      if ((await selectDif(d)) && huntAreaNodes().some((n) => n.start <= cap && n.state !== 'locked')) return d;
+    }
+    return null;
+  }
+
   // Estado da área selecionada no detalhe das Caçadas.
   function selectedAreaState() {
     // Outra área aberta: o detalhe tem "Entrar no portal".
@@ -1591,6 +1636,36 @@
   // O jogo já esconde as vestidas, as das sombras, gemas, essências e pedras; as trancadas não marcam.
   const SELL_RARITIES = ['comum', 'incomum'];
   const SELL_CATEGORIES = ['armas', 'armadura', 'acessorios']; // nunca "Materiais" nem "Materiais de Imbuimento"
+
+  // Quais Raras vender. dups: de cada nome fica só a de maior nível (uma trancada ou encantada conta como a que
+  // fica). max: depois disso, vende as de menor nível até sobrarem max. Nunca vende trancada nem encantada.
+  function rareToSell(rows, dups, max) {
+    const keep = new Set();
+    const byName = new Map();
+    for (const r of rows) byName.set(r.name, [...(byName.get(r.name) || []), r]);
+    for (const list of byName.values()) {
+      const best = list.find((r) => r.fixed) || list.reduce((a, b) => (b.lv > a.lv ? b : a));
+      for (const r of list) if (!dups || r === best || r.fixed) keep.add(r);
+    }
+    const kept = rows.filter((r) => keep.has(r)).sort((a, b) => (b.fixed - a.fixed) || b.lv - a.lv);
+    for (const r of kept.slice(max)) if (!r.fixed) keep.delete(r);
+    return rows.filter((r) => !keep.has(r));
+  }
+  console.assert((() => {
+    const R = (name, lv, fixed = false) => ({ name, lv, fixed });
+    const rows = [R('a', 60), R('a', 50), R('a', 40, true), R('b', 70), R('b', 70), R('c', 10)];
+    const s = (d, m) => rareToSell(rows, d, m).map((r) => r.name + r.lv).join();
+    return s(true, Infinity) === 'a60,a50,b70' && s(true, 2) === 'a60,a50,b70,c10' && s(false, 4) === 'a50,c10' && s(false, Infinity) === '';
+  })(), '[leveling-idle-auto] escolha das Raras para vender quebrou');
+
+  // Linha da tela de venda: nome em .slSellName b (com " +N" se encantada), "Raro · Arma · Nv 120" no small.
+  function parseSellRow(el) {
+    const txt = (el.querySelector('.slSellName b')?.textContent || '').trim();
+    const lv = norm(el.querySelector('.slSellName small')?.textContent).match(/\bnv (\d+)/);
+    return { name: norm(txt.replace(/\s\+\d+$/, '')), lv: lv ? Number(lv[1]) : 0,
+      fixed: /\s\+\d+$/.test(txt) || el.classList.contains('locked') };
+  }
+
   async function sellJunk() {
     const openBtn = visQ('.slShopSell');
     if (!openBtn) return;
@@ -1604,20 +1679,58 @@
     const chips = (g) => [...([...(visQ('.slSellFilters')?.querySelectorAll('.slChips') || [])][g]?.querySelectorAll('button.slChip') || [])];
     const label = (b) => norm(b.firstChild?.textContent);
     const on = (g) => chips(g).filter((b) => b.classList.contains('slChipOn')).map(label);
-    for (const r of SELL_RARITIES) {
-      const b = chips(1).find((x) => label(x) === r);
-      if (b && !b.classList.contains('slChipOn')) { click(b); await sleep(300); }
+    if (cfg.shopSellJunk) {
+      for (const r of SELL_RARITIES) {
+        const b = chips(1).find((x) => label(x) === r);
+        if (b && !b.classList.contains('slChipOn')) { click(b); await sleep(300); }
+      }
+      // Sem raridade marcada o filtro mostra TODAS: só marca com Comum/Incomum ligados e nada além.
+      const safe = (cat) => on(0).join() === cat && on(1).length > 0 && on(1).every((r) => SELL_RARITIES.includes(r));
+      for (const cat of SELL_CATEGORIES) {
+        const b = chips(0).find((x) => label(x) === cat);
+        if (!b) continue; // nada dessa categoria na mochila
+        click(b);
+        await sleep(400);
+        if (!safe(cat)) continue;
+        const mark = buttons(visQ('.slSellBar') || document).find((x) => /^marcar todos/.test(norm(x.innerText)));
+        if (mark && !mark.disabled) { click(mark); await sleep(300); }
+      }
     }
-    // Sem raridade marcada o filtro mostra TODAS: só marca com Comum/Incomum ligados e nada além.
-    const safe = (cat) => on(0).join() === cat && on(1).length > 0 && on(1).every((r) => SELL_RARITIES.includes(r));
-    for (const cat of SELL_CATEGORIES) {
-      const b = chips(0).find((x) => label(x) === cat);
-      if (!b) continue; // nada dessa categoria na mochila
-      click(b);
-      await sleep(400);
-      if (!safe(cat)) continue;
-      const mark = buttons(visQ('.slSellBar') || document).find((x) => /^marcar todos/.test(norm(x.innerText)));
-      if (mark && !mark.disabled) { click(mark); await sleep(300); }
+    // Raras: a lista tem 40 por página. Lê todas as páginas das 3 categorias, decide e volta marcando
+    // (a seleção do jogo vale para todos os filtros e páginas, então a venda continua uma só).
+    let rares = 0;
+    if (cfg.shopSellRareDups || cfg.shopRareCap) {
+      for (const b of chips(1)) {
+        if (b.classList.contains('slChipOn') !== (label(b) === 'raro')) { click(b); await sleep(300); }
+      }
+      const pag = () => [...(visQ('.slSellPager')?.querySelectorAll('button.slPagBtn') || [])]; // « ‹ › »
+      const pagLabel = () => visQ('.slSellPager .slPagLabel')?.textContent || '';
+      const eachPage = async (cat, fn) => {
+        const b = chips(0).find((x) => label(x) === cat);
+        if (!b) return; // nada dessa categoria na mochila
+        if (!b.classList.contains('slChipOn')) { click(b); await sleep(400); }
+        if (on(0).join() !== cat || on(1).join() !== 'raro') return;
+        if (pag()[0] && !pag()[0].disabled) { click(pag()[0]); await sleep(400); }
+        for (let page = 1; page <= 40; page++) {
+          const els = [...document.querySelectorAll('.slSellList .slSellRow')].filter(visible);
+          fn(page, els);
+          const next = pag()[2];
+          const before = pagLabel();
+          if (!next || next.disabled) return;
+          click(next);
+          if (!(await waitFor(() => pagLabel() !== before, 2500))) return;
+          await sleep(200);
+        }
+      };
+      const rows = [];
+      for (const cat of SELL_CATEGORIES) {
+        await eachPage(cat, (page, els) => els.forEach((el, i) => rows.push({ cat, page, i, ...parseSellRow(el) })));
+      }
+      const sell = rareToSell(rows, cfg.shopSellRareDups, cfg.shopRareCap ? Math.max(1, cfg.shopRareMax) : Infinity);
+      for (const cat of SELL_CATEGORIES) {
+        const mine = sell.filter((r) => r.cat === cat);
+        if (mine.length) await eachPage(cat, (page, els) => { for (const r of mine) if (r.page === page && els[r.i]) { click(els[r.i]); rares++; } });
+      }
     }
     const go = visQ('.slSellGo');
     if (go && !go.disabled) {
@@ -1629,7 +1742,11 @@
       const pick = (re) => buttons().find((x) => !before.has(x) && visible(x) && re.test(norm(x.innerText)));
       if (dlg && !dlg.querySelector('.slSellConfirmRare')) { // aviso de Épica ou melhor: não vende
         const ok = await waitFor(() => pick(/^vender$/), 2000);
-        if (ok) { click(ok); log(`Loja: vendi ${count} peça(s) Comum/Incomum por ${gold.toLocaleString('pt-BR')} de ouro.`); await sleep(1500); }
+        if (ok) {
+          click(ok);
+          log(`Loja: vendi ${count} peça(s)${rares ? ` (${rares} Rara${rares > 1 ? 's' : ''})` : ''} por ${gold.toLocaleString('pt-BR')} de ouro.`);
+          await sleep(1500);
+        }
       } else if (dlg) {
         const cancel = pick(/^cancelar$/);
         if (cancel) click(cancel);
@@ -1680,7 +1797,7 @@
     cfg.shopRetries = 0;
     saveCfg();
     await sleep(500);
-    if (cfg.shopSellJunk) await sellJunk(); // antes das compras: o ouro da venda já entra na conta
+    if (cfg.shopSellJunk || cfg.shopSellRareDups || cfg.shopRareCap) await sellJunk(); // antes das compras: o ouro da venda já entra na conta
     const tab = findButton((t) => /^consumiveis\b/.test(t));
     if (tab) { click(tab); await sleep(400); }
     const all = findButton((t) => /^todos\b/.test(t));
@@ -1733,6 +1850,7 @@
   let lastImbue = 0;
   let lastPromo = 0;
   let lastCollections = 0;
+  let inDungeon = false; // visto na última rodada de caçada: Loja e Promoção esperam a corrida acabar
   let mailSoon = 0;
 
   function readLevel() {
@@ -1814,11 +1932,11 @@
       }
       // Loja: a cada N horas, ou logo que estiver na cidade (ex.: depois de morrer).
       const shopAge = now - (cfg.lastShop || 0);
-      if (cfg.autoShop && !force && (shopAge > cfg.shopEveryHours * 3600000 || (!inHunt() && shopAge > 30 * 60000))) {
+      if (cfg.autoShop && !force && !(inDungeon && inHunt()) && (shopAge > cfg.shopEveryHours * 3600000 || (!inHunt() && shopAge > 30 * 60000))) {
         await doShop();
         lastHunt = now;
       }
-      if (cfg.autoPromo && now - lastPromo > cfg.promoEveryMin * 60000 && atRankCap()) {
+      if (cfg.autoPromo && now - lastPromo > cfg.promoEveryMin * 60000 && !(inDungeon && inHunt()) && atRankCap()) {
         lastPromo = now;
         await doPromotion();
         lastHunt = 0; // depois do teste o jogo leva para a cidade: volta a caçar na mesma rodada
@@ -2014,6 +2132,9 @@
         <label>Reviver (manter)<input type="number" min="0" max="999" data-k="shopRevive"></label>
         <label>Essência (mínimo)<input type="number" min="0" max="9999" data-k="shopEssence"></label>
         <label>Vender peças Comum/Incomum<input type="checkbox" data-k="shopSellJunk"></label>
+        <label>Vender Raras repetidas<input type="checkbox" data-k="shopSellRareDups"></label>
+        <label>Limitar Raras na mochila<input type="checkbox" data-k="shopRareCap"></label>
+        <label>Máximo de Raras<input type="number" min="5" max="500" data-k="shopRareMax"></label>
         <label>Reserva de ouro<input type="number" min="0" max="99999999" data-k="shopGoldReserve"></label>
         <div class="row"><button data-act="now">Rodar agora</button><button data-act="shop">Comprar agora</button><button data-act="clear">Limpar log</button></div>
         <pre></pre>

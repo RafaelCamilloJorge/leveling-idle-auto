@@ -10,7 +10,7 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 | Encantar | Forja → Encantamento, filtro **Só vestidas** + **Só as que ainda sobem** → **Encantar para +N**, só quando a tentativa é **Garantido** (100%, até +5). Para quando acaba a pedra ou o ouro | A cada 30 min |
 | Imbuir (**desligado** por padrão) | Forja → Imbuir, peças vestidas: nos slots **vazios ou expirados** aplica o **nível I** do primeiro imbuimento da lista (padrão: Frenesi, Força, Execução, Golpe Crítico, Ruptura) que tiver material. Nunca usa o Cristal, nunca troca um imbuimento ativo e para na reserva de ouro da loja | A cada 60 min |
 | Exército | Exército → **Montar melhor time**, **Equipar melhores** em cada sombra do time e vagas 5 e 6 de treino (sombras de rank melhor sobem de nível de graça, sem ouro) | A cada 30 min |
-| Área de caça | Caçadas → **Entrar no portal** da melhor área permitida (sozinho: a **★ Recomendada** ou a logo abaixo, a que render mais EXP/h; em party: veja abaixo) | A cada 20 min e ao subir de nível |
+| Área de caça | Caçadas → **Entrar no portal** da melhor área permitida, em qualquer aba de dificuldade (sozinho: a **★ Recomendada** ou a logo abaixo, a que render mais EXP/h; em party: veja abaixo) | A cada 20 min e ao subir de nível |
 | Modo Codex (**desligado** por padrão) | Codex → Monstros: pega a entrada mais antiga (até o seu nível) que ainda não deu os **pontos de talento** (espécie: 20 e 200 abates; variante rara: 1.º abate; chefe de faixa: 1 e 3) → **Ir caçar** → **Caçar** na rota aberta. Fica até pegar os pontos e passa para a próxima; sem nada pendente, volta para a área normal. Entrada sem marco novo em 1 h (rara ou chefe que não aparece) fica de fora por 24 h. Chefes de masmorra e de chave ficam de fora. Em party, quem decide é o líder, e o grupo vai junto | A cada 5 min enquanto tem entrada pendente; sem pendência, olha de novo em 6 h |
 | Expedições | Exército → Expedições → **Coletar tudo** e manda só as Sombras **de fora do time** (nunca as do time) no destino mais alto que cada uma aguenta | A cada 20 min |
 | Missões | Missões → **Resgatar** (Jornada do Caçador e objetivos diários prontos) | A cada 15 min |
@@ -18,13 +18,18 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 | Correio | Correio → **Reivindicar tudo** (e de novo ~1 min depois de resgatar a Diária) | A cada 15 min |
 | Passe do Reino | Eventos → Passe do Reino → aba **Trilha** → **Resgatar tudo (N)** (a Honra vem da caça). Fora da temporada o item some do menu e a extensão pula | A cada 15 min |
 | Coleções | Caçador → Coleções → **Registrar todos · N** → **Registrar N**: cada registro **consome a peça** e dá vida e defesa para sempre. Roda o **Equipar melhores** antes, e o próprio jogo nunca põe as peças vestidas (caçador e sombras) nem as travadas, e deixa de fora as Lendárias ou melhores, encantadas, com gema ou de presente | A cada 30 min |
-| Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), vende as peças **Comum/Incomum** que sobram (opcional), completa poção de vida, poção de mana, Reviver (o maior tamanho liberado no nível) e **Essência de Extração** até a meta numa compra só por item, respeitando uma reserva de ouro, e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
+| Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), vende as peças **Comum/Incomum** que sobram (opcional) e as **Raras repetidas**, completa poção de vida, poção de mana, Reviver (o maior tamanho liberado no nível) e **Essência de Extração** até a meta numa compra só por item, respeitando uma reserva de ouro, e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
 | Promoção de rank | No limite do rank ("Promoção necessária" no HUD): menu → **Promoção** → **Iniciar teste**, espera o resultado, fecha o aviso e volta para a caçada. Tentar é grátis e não tira EXP; a morte no teste não conta na trava de morte | A cada 30 min, só no limite do rank |
 
 > **Em party** a área precisa servir para todo mundo: o limite é o **menor nível** entre você e
-> os membros (lido no quadro da party). A extensão escolhe a maior área da trilha que começa até
-> esse nível, pulando as trancadas e as com Precisão no vermelho. Se essa já for a atual, fica.
-> Trocar de área não tira a conta da party.
+> os membros (lido no quadro da party). A extensão olha as abas de dificuldade da trilha (Normal
+> 1-70, Difícil 71-140, Pesadelo 141-210...), da mais alta liberada para baixo, e escolhe a maior
+> área que começa até esse nível, pulando as trancadas e as com Precisão no vermelho. Se essa já for
+> a atual, fica. Trocar de área não tira a conta da party.
+>
+> **Masmorras:** numa masmorra, chefe de chave ou Fenda (o quadro "Caçando agora" some), a extensão
+> não troca de área, não vai ao Brok e não tenta a promoção até a corrida acabar. Dá para ligar a
+> **Auto-masmorra** do jogo sem a extensão tirar o grupo de lá.
 >
 > **Trava de morte:** com 2 mortes em 15 min, a extensão passa a caçar **uma área abaixo** (limite
 > 5 níveis menor) por 60 min e depois volta para a área normal. Ela também fecha o aviso
@@ -38,7 +43,10 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 > poções e 999 Revivers). A meta de essência é o maior entre o mínimo do painel e os abates/h medidos
 > × horas até a próxima ida (+20%), até 9.999. **Vender peças Comum/Incomum** (desligado por padrão)
 > marca na tela "Vender itens" só Armas, Armadura e Acessórios dessas raridades; o jogo já esconde
-> as peças vestidas e as das sombras, e a venda é cancelada se aparecer peça Épica ou melhor. Tem um
+> as peças vestidas e as das sombras, e a venda é cancelada se aparecer peça Épica ou melhor.
+> **Vender Raras repetidas** (ligado por padrão) fica com a Rara de maior nível de cada nome e vende
+> as outras; as trancadas e as encantadas nunca são vendidas. **Limitar Raras na mochila** (desligado
+> por padrão) vende também as de menor nível até sobrarem 50 (o máximo é ajustável). Tem um
 > botão **Comprar agora** no painel. Se o mapa de Seul mudar, a rota pode parar de achar o Brok
 > (o log avisa "não achei o Brok"). Quando não acha, tenta de novo em 15 min, até 3 vezes seguidas.
 
@@ -125,6 +133,11 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.19.0** – Área de caça em party: a trilha das Caçadas tem abas de dificuldade (Normal, Difícil, Pesadelo...),
+  e o painel abre na aba da caçada atual. A extensão só lia essa aba, então a party ficava presa no topo do Normal
+  (Nv 66-70). Agora ela escolhe a aba mais alta com área aberta até o menor nível da party. Numa masmorra, chefe
+  de chave ou Fenda, não troca de área, não vai ao Brok e não tenta a promoção. Loja: vende as **Raras
+  repetidas** (fica a de maior nível de cada nome) e tem um limite opcional de Raras na mochila (desligado, 50).
 - **1.18.0** – Duas tarefas novas: **Passe do Reino** (resgata os prêmios da trilha junto com Missões, Diária e
   Correio) e **Coleções** (registra as peças prontas no Arsenal: vida e defesa para sempre). As Coleções vêm
   ligadas e podem ser desligadas em AUTO → Equipamento.

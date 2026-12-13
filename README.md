@@ -18,7 +18,8 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 | Correio | Correio → **Reivindicar tudo** (e de novo ~1 min depois de resgatar a Diária) | A cada 15 min |
 | Passe do Reino | Eventos → Passe do Reino → aba **Trilha** → **Resgatar tudo (N)** (a Honra vem da caça). Fora da temporada o item some do menu e a extensão pula | A cada 15 min |
 | Coleções | Caçador → Coleções → **Registrar todos · N** → **Registrar N**: cada registro **consome a peça** e dá vida e defesa para sempre. Roda o **Equipar melhores** antes, e o próprio jogo nunca põe as peças vestidas (caçador e sombras) nem as travadas, e deixa de fora as Lendárias ou melhores, encantadas, com gema ou de presente | A cada 30 min |
-| Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), vende as peças **Comum/Incomum** que sobram (opcional) e as **Raras repetidas**, completa poção de vida, poção de mana, Reviver (o maior tamanho liberado no nível) e **Essência de Extração** até a meta numa compra só por item, respeitando uma reserva de ouro, e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
+| Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), vende as peças **Comum/Incomum** que sobram (opcional) e as **Raras repetidas**, completa poção de vida, poção de mana, Reviver (o maior tamanho liberado no nível) e **Essência de Extração** até a meta numa compra só por item, respeitando uma reserva de ouro, compra as **Cargas de Boost de EXP** da semana (10, só com mais de 10 milhões de ouro), usa todas na bolsa e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
+| Masmorras | Caçadas → **Masmorras** → a de nível mais alto liberada com chave na mochila: em grupo (líder ou sem party) com a **Auto-masmorra**, chefe de chave com **Lutas seguidas** no máximo (veja abaixo) | A cada 30 min |
 | Promoção de rank | No limite do rank ("Promoção necessária" no HUD): menu → **Promoção** → **Iniciar teste**, espera o resultado, fecha o aviso e volta para a caçada. Tentar é grátis e não tira EXP; a morte no teste não conta na trava de morte | A cada 30 min, só no limite do rank |
 
 > **Em party** a área precisa servir para todo mundo: o limite é o **menor nível** entre você e
@@ -27,9 +28,13 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 > área que começa até esse nível, pulando as trancadas e as com Precisão no vermelho. Se essa já for
 > a atual, fica. Trocar de área não tira a conta da party.
 >
-> **Masmorras:** numa masmorra, chefe de chave ou Fenda (o quadro "Caçando agora" some), a extensão
-> não troca de área, não vai ao Brok e não tenta a promoção até a corrida acabar. Dá para ligar a
-> **Auto-masmorra** do jogo sem a extensão tirar o grupo de lá.
+> **Masmorras:** a cada 30 min a extensão abre Caçadas → **Masmorras** e entra na de nível mais alto
+> liberada que tenha chave na mochila. Masmorra em grupo: só o líder (leva a party) ou quem está sem
+> party, com a **Auto-masmorra** ligada. Chefe de chave (solo): qualquer conta, com **Lutas seguidas**
+> no máximo. O jogo repete até as chaves acabarem. Se a corrida parar com chave sobrando (derrota), a
+> extensão pula essa masmorra por 6 h; se o jogo pedir **Chave Universal**, cancela e pula por 24 h.
+> Durante a corrida (o quadro "Caçando agora" some) ela não troca de área, não vai ao Brok, não tenta
+> a promoção e não puxa o membro de volta para a caçada do grupo.
 >
 > **Trava de morte:** com 2 mortes em 15 min, a extensão passa a caçar **uma área abaixo** (limite
 > 5 níveis menor) por 60 min e depois volta para a área normal. Ela também fecha o aviso
@@ -133,6 +138,10 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.20.0** – **Masmorras:** entra sozinha com as chaves da mochila (em grupo só o líder, com a Auto-masmorra;
+  chefes de chave em qualquer conta, com Lutas seguidas no máximo), pula por 6 h a que parar com chave sobrando e
+  nunca gasta Chave Universal. **Boost de EXP:** na ida ao Brok compra as 10 Cargas da semana (1 milhão cada, só
+  com mais de 10 milhões de ouro) e usa todas na bolsa; o tempo soma e só corre caçando.
 - **1.19.0** – Área de caça em party: a trilha das Caçadas tem abas de dificuldade (Normal, Difícil, Pesadelo...),
   e o painel abre na aba da caçada atual. A extensão só lia essa aba, então a party ficava presa no topo do Normal
   (Nv 66-70). Agora ela escolhe a aba mais alta com área aberta até o menor nível da party. Numa masmorra, chefe

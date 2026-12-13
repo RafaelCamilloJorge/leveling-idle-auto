@@ -81,7 +81,11 @@
     imbueOrder: 'Frenesi, Força, Execução, Golpe Crítico, Ruptura', // o primeiro que tiver material
     autoPromo: true,        // no limite do rank, tenta o teste de promoção (grátis, sem perder EXP)
     promoEveryMin: 30,
-    autoCodex: false,       // volta aos mapas antigos até pegar os pontos de talento do Codex
+    autoDungeon: true,      // entra na masmorra/chefe de chave mais alto com chave na mochila (em grupo só o líder)
+    dungeonEveryMin: 30,
+    dgLast: '',             // última em que entrou: se voltar com chave sobrando, a corrida não foi limpa
+    dgCool: {},             // nome -> até quando pular (derrota, Chave Universal ou erro ao entrar)
+    autoCodex: false,      // volta aos mapas antigos até pegar os pontos de talento do Codex
     codexTarget: null,      // entrada atual: {id, name, done, since}
     codexSkip: {},          // id -> até quando pular (sem rota aberta ou sem marco novo)
     codexIdleUntil: 0,      // nada pendente: só olha o Codex de novo depois disto
@@ -99,6 +103,8 @@
     shopSellRareDups: true, // vende ao Brok as peças Raras repetidas (fica a de maior nível de cada nome)
     shopRareCap: false,     // além disso, deixa no máximo shopRareMax peças Raras na mochila
     shopRareMax: 50,
+    shopBoostExp: true,     // compra as Cargas de Boost de EXP da semana (o jogo limita a 10, 1M cada) e usa na bolsa
+    shopBoostReserve: 10000000, // só compra boost com o ouro acima disto
     lastKph: 0,
     shopGoldReserve: 20000, // nunca deixa o ouro cair abaixo disto
     lastShop: 0,
@@ -296,7 +302,7 @@
 
   // Caçadas: painel com o botão "★ Recomendada" e o "Entrar no portal" da área escolhida.
   const huntRecBtn = () => findButton((t) => t.length < 20 && /recomendada$/.test(t));
-  const huntsOpen = () => huntRecBtn();
+  const huntsOpen = () => huntRecBtn() || visQ('.slDgKinds'); // aba Caçadas ou Masmorras
   const openHunts = () => openFromGameMenu('hunts', /(^|\s)aventura$/, huntsOpen, ['m', 'KeyM']);
 
   async function closePanels() {
@@ -1098,7 +1104,12 @@
     // a caçada do grupo: o jogo mostra "Ir para a caçada do grupo" quando você está fora dela.
     if (party.length && partyLeaderIsOther()) {
       const go = [...document.querySelectorAll('button.slPdmGo')].find(visible);
-      if (go) { await clickConfirm(go); log('Party: voltei para a caçada do grupo.'); }
+      // Num chefe de chave a conta também fica "fora" da caçada do grupo: só volta quando a luta acabar.
+      if (go && !(inDungeon && (await dungeonLive()))) {
+        inDungeon = false;
+        await clickConfirm(go);
+        log('Party: voltei para a caçada do grupo.');
+      }
       return;
     }
 
@@ -1499,6 +1510,110 @@
     return null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Masmorras (aba das Caçadas). Cada masmorra em grupo ou chefe de chave (solo) é um button.slDgNode
+  // com o nível de entrada em .slAtlasNodeLv ("Nv 191"), data-state = live / available / locked e as
+  // chaves da mochila em .slDgKeyMarkOn. Filtros .slDgKindBtn: Todos, Chefes, Em grupo.
+  // ---------------------------------------------------------------------------
+  const dgKinds = () => [...document.querySelectorAll('.slDgKinds:not(.slDgKeysToggle) .slDgKindBtn')].filter(visible);
+  const dgNodes = () => [...document.querySelectorAll('button.slDgNode')].filter(visible).map((el) => {
+    const k = el.querySelector('.slDgKeyMarkOn');
+    return { el, name: el.getAttribute('aria-label') || '', state: el.dataset.state || '',
+      lv: num((el.querySelector('.slAtlasNodeLv') || {}).textContent), keys: k ? num(k.textContent) : 0 };
+  });
+  // Lista à vista: na grade a ficha de uma masmorra toma o lugar dela (o ✕ "Voltar" traz de volta).
+  async function dgList() {
+    if (dgKinds().length) return true;
+    const back = visQ('button.slAtlasClose');
+    if (back) click(back);
+    return !!(await waitFor(() => dgKinds().length, 2500));
+  }
+  async function openDungeons() {
+    if (!(await openHunts())) return false;
+    const tab = findButton((t) => /^masmorras\b/.test(t));
+    if (tab) { click(tab); await sleep(500); }
+    if (!(await dgList())) return false;
+    const keysView = visQ('.slDgKeysBtn.slDgKindBtnOn'); // a lista "Chaves" esconde o mapa
+    if (keysView) { click(keysView); await sleep(400); }
+    return true;
+  }
+  async function dgFilter(i) { // 0 = Todos, 1 = Chefes, 2 = Em grupo
+    if (!(await dgList())) return false;
+    const b = dgKinds()[i];
+    if (b && !b.classList.contains('slDgKindBtnOn')) { click(b); await sleep(400); }
+    return !!b;
+  }
+  // Numa masmorra ou chefe de chave agora?
+  async function dungeonLive() {
+    const live = (await openDungeons()) && (await dgFilter(0)) && dgNodes().some((n) => n.state === 'live');
+    await closePanels();
+    return live;
+  }
+
+  // Entra na masmorra (em grupo) ou no chefe de chave liberado de nível mais alto que tenha chave na
+  // mochila. Em party só o líder leva o grupo; os outros membros só fazem chefes de chave. A Auto-masmorra
+  // e as "Lutas seguidas" no máximo fazem o jogo repetir até as chaves acabarem (ou perder).
+  async function doDungeon() {
+    const member = partyLevels().length > 0 && partyLeaderIsOther(); // antes de abrir: na grade o painel cobre a party
+    if (!(await openDungeons())) { log('Masmorras: não consegui abrir a aba.'); await closePanels(); return; }
+    await dgFilter(0);
+    const nodes = dgNodes();
+    if (nodes.some((n) => n.state === 'live')) { inDungeon = true; await closePanels(); return; }
+    inDungeon = false;
+    const now = Date.now();
+    cfg.dgCool = cfg.dgCool || {};
+    // A repetição só para antes das chaves acabarem se a corrida não for limpa (ou alguém sair).
+    const last = cfg.dgLast && nodes.find((n) => n.name === cfg.dgLast);
+    if (last && last.keys > 0) {
+      cfg.dgCool[last.name] = now + 6 * 3600000;
+      log(`Masmorras: ${last.name} parou com ${last.keys} chave(s) sobrando (derrota?); tento de novo em 6 h.`);
+    }
+    cfg.dgLast = '';
+    saveCfg();
+    for (const kind of member ? [1] : [2, 1]) {
+      if (!(await dgFilter(kind))) continue;
+      const names = dgNodes().filter((x) => x.state === 'available' && x.keys > 0 && !(cfg.dgCool[x.name] > now))
+        .sort((a, b) => b.lv - a.lv).map((x) => x.name);
+      for (const name of names) { // se a mais alta não der (Chave Universal, erro), tenta a próxima
+        if (!(await dgFilter(kind))) break;
+        const n = dgNodes().find((x) => x.name === name);
+        if (n && (await enterDungeon(n, kind === 1))) return;
+      }
+    }
+    await closePanels();
+  }
+
+  async function enterDungeon(n, boss) {
+    click(n.el);
+    const enter = await waitFor(() => visQ('.slAtlasCta .slAtlasEnter'), 2500);
+    if (!enter) return false;
+    if (boss) {
+      const max = visQ('.slAtlasCta .slNumMax'); // "Lutas seguidas": todas as chaves
+      if (max) { click(max); await sleep(200); }
+    } else {
+      const auto = document.querySelector('.slAtlasCta .slDgSwitch input[type="checkbox"]');
+      if (auto && !auto.checked) { auto.click(); await sleep(200); }
+    }
+    const before = new Set(buttons());
+    click(enter); // líder: "Entrar com o grupo"; sem party: "Entrar sozinho"; chefe: "Entrar na masmorra"
+    // Entrou: o jogo fecha o painel. Chave Universal: ele pergunta antes, e essas a extensão não gasta.
+    const cancel = () => buttons().find((b) => !before.has(b) && norm(b.innerText) === 'cancelar');
+    const r = await waitFor(() => cancel() || (!visQ('.slAtlasCta .slAtlasEnter') && 'in'), 5000);
+    if (r !== 'in') {
+      if (r) click(r);
+      cfg.dgCool[n.name] = Date.now() + (r ? 24 : 1) * 3600000;
+      saveCfg();
+      log(r ? `Masmorras: ${n.name} gastaria Chave Universal; pulei por 24 h.` : `Masmorras: não consegui entrar em ${n.name}; tento de novo em 1 h.`);
+      return false;
+    }
+    inDungeon = true;
+    cfg.dgLast = n.name;
+    saveCfg();
+    log(`Masmorras: entrei em ${n.name} (Nv ${n.lv}, ${n.keys} chave(s), ${boss ? 'lutas seguidas até acabar' : 'Auto-masmorra'}).`);
+    await closePanels();
+    return true;
+  }
+
   // Estado da área selecionada no detalhe das Caçadas.
   function selectedAreaState() {
     // Outra área aberta: o detalhe tem "Entrar no portal".
@@ -1596,14 +1711,14 @@
 
   // Compra o que falta para a meta numa compra só: digita a quantidade no campo do card
   // (input.slNumInput), que o jogo limita ao estoque máximo (poções 10.000, Revivers 999) e ao ouro.
-  async function buyItem(name, target) {
+  async function buyItem(name, target, reserve = cfg.shopGoldReserve) {
     const card = shopCard(name);
     if (!card) { log(`Loja: não achei "${name}".`); return 0; }
     const have = ownedOf(card), price = priceOf(card);
     const need = target - have;
     if (need <= 0 || !price) return 0;
-    const afford = Math.floor((shopGold() - cfg.shopGoldReserve) / price);
-    if (afford < 1) { log(`Loja: ouro no limite da reserva (${cfg.shopGoldReserve}); parei em ${name}.`); return 0; }
+    const afford = Math.floor((shopGold() - reserve) / price);
+    if (afford < 1) { log(`Loja: ouro no limite da reserva (${reserve}); parei em ${name}.`); return 0; }
     const input = card.querySelector('input.slNumInput');
     const buy = card.querySelector('.slShopBuy');
     if (!input || !buy) { log(`Loja: o card de "${name}" mudou; não comprei.`); return 0; }
@@ -1820,6 +1935,17 @@
       const n = await buyItem('Essência de Extração', target);
       if (n) done.push(`${n} Essência de Extração`);
     }
+    // Boosters: o jogo limita a 10 por semana (renova domingo 00:01) e trava o card quando bate o limite.
+    const boostTab = document.querySelector('.slTab[data-tab="boosters"]');
+    if (cfg.shopBoostExp && boostTab) {
+      click(boostTab);
+      await sleep(800); // a aba pergunta ao servidor quantas já foram compradas na semana
+      const c = shopCard(BOOST_EXP);
+      if (c && !c.classList.contains('slShopBlocked')) {
+        const n = await buyItem(BOOST_EXP, ownedOf(c) + 10, cfg.shopBoostReserve);
+        if (n) done.push(`${n} ${BOOST_EXP}`);
+      }
+    }
     log(done.length ? `Loja do Brok: comprei ${done.join(', ')}.` : 'Loja do Brok: estoque já estava completo.');
     // A tela de venda e a loja são janelas separadas (.slWin): fecha as duas pelo ✕.
     for (let i = 0; i < 3; i++) {
@@ -1828,8 +1954,35 @@
       closeWin(el);
       await sleep(500);
     }
+    if (cfg.shopBoostExp) await useBoosts();
     lastHunt = 0;
     await doHunt();
+  }
+
+  // Usa na bolsa as Cargas de Boost de EXP (compradas ou ganhas na Ascensão). Cada uma soma 1 h ao boost,
+  // e o tempo só corre caçando: usar todas de uma vez não desperdiça nada.
+  const BOOST_EXP = 'Carga de Boost de EXP';
+  async function useBoosts() {
+    if (!(await openInventory())) return;
+    const search = visQ('input.slInvSearch');
+    if (!search) { await closePanels(); return; }
+    search.value = BOOST_EXP;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(1200); // a busca da bolsa espera a digitação parar
+    const cell = [...document.querySelectorAll('.slInvGrid .slInvCell:not(.slInvPad)')].find(visible);
+    const detailIs = () => norm((visQ('.slInvDetailName') || {}).textContent) === norm(BOOST_EXP);
+    if (cell) click(cell);
+    const use = cell && (await waitFor(detailIs, 2000)) && (await waitFor(() =>
+      findButton((t) => /^usar todas \(\d+\)$/.test(t)) || findButton((t) => t === 'usar'), 2000));
+    if (use) {
+      const n = num(use.innerText) || 1;
+      click(use);
+      await sleep(800);
+      log(`Boost: usei ${n} ${BOOST_EXP} (+${n} h de EXP, o tempo corre caçando).`);
+    }
+    const x = visQ('button.slInvSearchX');
+    if (x) click(x);
+    await closePanels();
   }
 
   // ---------------------------------------------------------------------------
@@ -1851,6 +2004,7 @@
   let lastPromo = 0;
   let lastCollections = 0;
   let inDungeon = false; // visto na última rodada de caçada: Loja e Promoção esperam a corrida acabar
+  let lastDungeon = 0;
   let mailSoon = 0;
 
   function readLevel() {
@@ -1940,6 +2094,11 @@
         lastPromo = now;
         await doPromotion();
         lastHunt = 0; // depois do teste o jogo leva para a cidade: volta a caçar na mesma rodada
+      }
+      // Masmorras antes da caçada: entrando, a rodada de caçada já vê a corrida e não troca de área.
+      if (cfg.autoDungeon && (force || now - lastDungeon > cfg.dungeonEveryMin * 60000)) {
+        lastDungeon = now;
+        await doDungeon();
       }
       // No modo Codex olha o progresso a cada 5 min: 200 abates num mapa antigo saem rápido.
       const huntGap = cfg.autoCodex && cfg.codexTarget ? Math.min(5, cfg.huntEveryMin) : cfg.huntEveryMin;
@@ -2124,6 +2283,9 @@
         <label>Descer de área após mortes<input type="checkbox" data-k="deathGuard"></label>
         <label>Mortes em 15 min para descer<input type="number" min="1" max="10" data-k="deathLimit"></label>
         <label>Ficar na área de baixo (min)<input type="number" min="5" max="480" data-k="deathPauseMin"></label>
+        <h4>Masmorras</h4>
+        <label>Entrar com as chaves da mochila<input type="checkbox" data-k="autoDungeon"></label>
+        <label>A cada (min)<input type="number" min="10" max="240" data-k="dungeonEveryMin"></label>
         <h4>Loja do Brok</h4>
         <label>Comprar poções, Revivers e essências<input type="checkbox" data-k="autoShop"></label>
         <label>A cada (horas)<input type="number" min="1" max="48" data-k="shopEveryHours"></label>
@@ -2136,6 +2298,8 @@
         <label>Limitar Raras na mochila<input type="checkbox" data-k="shopRareCap"></label>
         <label>Máximo de Raras<input type="number" min="5" max="500" data-k="shopRareMax"></label>
         <label>Reserva de ouro<input type="number" min="0" max="99999999" data-k="shopGoldReserve"></label>
+        <label>Comprar e usar Boost de EXP (10/semana)<input type="checkbox" data-k="shopBoostExp"></label>
+        <label>Ouro mínimo para o boost<input type="number" min="0" max="999999999" data-k="shopBoostReserve"></label>
         <div class="row"><button data-act="now">Rodar agora</button><button data-act="shop">Comprar agora</button><button data-act="clear">Limpar log</button></div>
         <pre></pre>
       </div>
@@ -2162,7 +2326,7 @@
         paintFab();
         setStatus(cfg.enabled ? 'ligado' : 'desligado');
         if (k === 'autoCodex') { cfg.codexTarget = null; cfg.codexSkip = {}; cfg.codexIdleUntil = 0; saveCfg(); lastHunt = 0; }
-        if (k === 'enabled' && cfg.enabled) { lastEquip = 0; lastPoints = 0; lastTeam = 0; lastHunt = 0; lastTalents = 0; lastRewards = 0; lastMail = 0; lastExped = 0; lastEnchant = 0; lastImbue = 0; lastCollections = 0; tick(false); }
+        if (k === 'enabled' && cfg.enabled) { lastEquip = 0; lastPoints = 0; lastTeam = 0; lastHunt = 0; lastTalents = 0; lastRewards = 0; lastMail = 0; lastExped = 0; lastEnchant = 0; lastImbue = 0; lastCollections = 0; lastDungeon = 0; tick(false); }
       });
       // não deixar as teclas do painel virarem atalho do jogo
       el.addEventListener('keydown', (e) => e.stopPropagation());

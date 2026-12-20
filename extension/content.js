@@ -300,9 +300,14 @@
 
   const openArmy = () => openFromGameMenu('shadows', /(^|\s)cacador$/, armyOpen, ['h', 'KeyH']);
 
-  // Caçadas: painel com o botão "★ Recomendada" e o "Entrar no portal" da área escolhida.
+  // Caçadas: painel com abas (Caçadas, Masmorras, Fenda Dimensional...), o botão "★ Recomendada" e o
+  // "Entrar no portal" da área escolhida. A "Recomendada" só aparece na aba que tem a área recomendada:
+  // no Nv 351+ ela fica na Fenda, então o painel aberto é reconhecido pela raiz .slHunts.
   const huntRecBtn = () => findButton((t) => t.length < 20 && /recomendada$/.test(t));
-  const huntsOpen = () => huntRecBtn() || visQ('.slDgKinds'); // aba Caçadas ou Masmorras
+  const huntsOpen = () => visQ('.slHunts') || huntRecBtn() || visQ('.slDgKinds');
+  // Fenda Dimensional (Nv 351+): mesma trilha das Caçadas, com as dificuldades Fenda I, II e III.
+  // Fechada, o rótulo da aba ganha "Em breve" e deixa de bater com o nome.
+  const RIFT_TAB = 'fenda dimensional';
   const openHunts = () => openFromGameMenu('hunts', /(^|\s)aventura$/, huntsOpen, ['m', 'KeyM']);
 
   async function closePanels() {
@@ -999,10 +1004,22 @@
     if (talPlanShown() && b && !b.disabled) { b.click(); await waitFor(() => !talPlanShown(), 1500); }
   }
 
+  // O jogo ignora o clique num nó depois que a árvore foi arrastada, até o próximo pointerdown: manda um antes.
+  function talTap(g) {
+    const r = g.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, view: window, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+      button: 0, buttons: 1, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+    g.dispatchEvent(new PointerEvent('pointerdown', o));
+    g.dispatchEvent(new PointerEvent('pointerup', { ...o, buttons: 0 }));
+    g.dispatchEvent(new MouseEvent('click', o));
+  }
+
   // Sobe o talento até `target` pelo plano do jogo: clique no nó, modo Mínimo (+1 nível e só o caminho
-  // obrigatório), + até o nível do passo e Confirmar. Devolve o nível novo, 'faltam' ou null (travado/recusado).
+  // obrigatório), + até o nível do passo e Confirmar. Devolve o nível novo, 'faltam' ou null (travado/recusado,
+  // com o motivo em talWhy).
+  let talWhy = '';
   async function talLearn(g, id, lvl, target) {
-    g.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+    talTap(g);
     let li = await waitFor(() => talLine(id), 2000);
     const min = [...document.querySelectorAll('button.slTalPlanoModo')].find((b) => /^minimo/.test(norm(b.textContent)));
     if (li && min && !min.disabled && min.getAttribute('aria-pressed') !== 'true') {
@@ -1020,14 +1037,17 @@
     }
     const inv = document.querySelector('button.slTalInvestir');
     if (!li || talLineLevel(li) <= lvl || !inv || inv.disabled) {
-      const why = norm(document.querySelector('.slTalPlano .slTalMotivo')?.textContent || '');
+      // Nota do jogo: "Talento: motivo", "Faltam N ponto(s)..." ou "X pede mais N ponto(s) investidos...".
+      const note = (document.querySelector('.slTalPlano .slTalMotivo')?.textContent || '').trim();
       await talClearPlan();
-      return /^faltam/.test(why) ? 'faltam' : null;
+      if (/^faltam/.test(norm(note))) return 'faltam';
+      talWhy = note.replace(/^[^:]+:\s*/, '') || (li ? 'o jogo não liberou o Confirmar' : 'o jogo não abriu o plano');
+      return null;
     }
     inv.click();
     // O plano só some quando o servidor aceita; recusado, ele fica na tela.
     const ok = await waitFor(() => !talPlanShown() && talLevel(talNode(id)) > lvl, 6000, 200);
-    if (!ok) { await talClearPlan(); return null; }
+    if (!ok) { await talClearPlan(); talWhy = 'o jogo recusou o Confirmar'; return null; }
     return talLevel(talNode(id));
   }
 
@@ -1053,7 +1073,9 @@
     await talClearPlan(); // plano que ficou de outra vez (manual ou recusado)
 
     const learned = [];
-    const blocked = []; // passos que o jogo não deixa aprender (pré-requisito, ramo ou escolha fechados)
+    // Passos que o jogo não deixa aprender, agrupados pelo motivo (pré-requisito, ramo, escolha, nível...).
+    const blocked = new Map();
+    const block = (name, why) => { const l = blocked.get(why) || []; if (!l.includes(name)) l.push(name); blocked.set(why, l); };
     let stop = '';
     for (const step of plan.passos) {
       if (points < 1) break;
@@ -1064,7 +1086,9 @@
       const lvl = talLevel(g);
       if (lvl >= target) continue;
       const name = TAL_NAME[id] || id;
-      if (g.hasAttribute('data-fechado') || g.getAttribute('data-estado') === 'locked') { blocked.push(name); continue; }
+      const shut = g.getAttribute('data-fechado'); // choice | branch: só "Trocar caminhos" reabre
+      if (shut) { block(name, shut === 'choice' ? 'escolhi outro talento do grupo' : 'caminho fora dos escolhidos'); continue; }
+      if (g.getAttribute('data-estado') === 'locked') { block(name, 'trancado na árvore (pré-requisito, nível ou talento vizinho)'); continue; }
       // Sem pontos para o custo deste nível: guarda os pontos para ele (a ordem do plano importa,
       // ex.: Estilhaçar antes da Fundação), em vez de gastar em outro passo.
       const cost = TAL_COST[id] || 1;
@@ -1072,7 +1096,7 @@
       const got = await talLearn(g, id, lvl, target);
       if (got === 'faltam') { stop = `faltam pontos para ${name}`; break; }
       // Com pontos suficientes e mesmo assim não subiu: passo travado, segue para o próximo.
-      if (!got) { blocked.push(name); continue; }
+      if (!got) { block(name, talWhy); continue; }
       for (let i = lvl; i < Math.min(got, target); i++) learned.push(id);
       await sleep(jitter(350));
       points = talPoints();
@@ -1083,8 +1107,9 @@
       log(`Talentos (${plan.build}): ${Object.entries(counts).map(([k, v]) => `${TAL_NAME[k] || k} +${v}`).join(', ')}.`);
     }
     if (stop && points >= 1) log(`Talentos: ${stop}.`);
-    else if (blocked.length && points >= 1) {
-      log(`Talentos: sobraram ${points} ponto(s); travados no jogo: ${[...new Set(blocked)].join(', ')}.`);
+    else if (blocked.size && points >= 1) {
+      const why = [...blocked].map(([w, l]) => `${w.replace(/\.$/, '')}: ${l.slice(0, 5).join(', ')}${l.length > 5 ? ` e mais ${l.length - 5}` : ''}`);
+      log(`Talentos: sobraram ${points} ponto(s); travados no jogo — ${why.join('; ')}.`);
     }
     await sleep(500);
     await closePanels();
@@ -1116,25 +1141,37 @@
     // Abre as Caçadas na aba "Caçadas" e espera a trilha (ou o "Recomendada") aparecer.
     // O painel reabre na aba de dificuldade da caçada atual: volta para a escolhida (dif).
     let dif = null;
+    let tabName = 'cacadas';
+    // Vai para a aba (Caçadas ou Fenda); false se ela não existe ou ainda está "Em breve".
+    const goTab = async (name) => {
+      const tab = findButton((t) => t === name);
+      if (!tab) return false;
+      tabName = name;
+      click(tab);
+      await sleep(400);
+      await waitFor(() => huntAreaNodes().length || huntRecBtn(), 2500);
+      await showTrail();
+      return true;
+    };
     const openList = async () => {
       if (!(await openHunts())) return false;
       await sleep(500);
-      const tab = findButton((t) => t === 'cacadas'); // se abriu em Masmorras, Fenda...
-      if (tab) { click(tab); await sleep(400); }
-      await waitFor(() => huntAreaNodes().length || huntRecBtn(), 2500);
-      await showTrail();
+      if (!(await goTab(tabName))) await goTab('cacadas'); // se abriu em Masmorras, Fenda...
       if (dif) await selectDif(dif);
       return true;
     };
 
-    // Numa masmorra, chefe de chave ou Fenda nenhuma área é a "atual" e o quadro "Caçando agora" some:
+    // Numa masmorra ou chefe de chave nenhuma área é a "atual" e o quadro "Caçando agora" some:
     // aí não troca de área (nem o Codex), para não tirar o grupo da corrida da auto-masmorra.
     if (inHunt()) {
       if (!(await openList())) { log('Não consegui abrir as Caçadas.'); await closePanels(); return; }
       const wasIn = inDungeon;
-      inDungeon = !(await waitFor(() => visQ('.slAtlasLive'), 2000));
+      // "Caçando agora" só aparece na aba da caçada atual: Caçadas ou Fenda.
+      let live = await waitFor(() => visQ('.slAtlasLive'), 2000);
+      if (!live && (await goTab(RIFT_TAB))) live = await waitFor(() => visQ('.slAtlasLive'), 2000);
+      inDungeon = !live;
       if (inDungeon) {
-        if (!wasIn) log('Caçada: estou numa masmorra, chefe de chave ou Fenda; não troco de área até sair.');
+        if (!wasIn) log('Caçada: estou numa masmorra ou chefe de chave; não troco de área até sair.');
         await closePanels();
         return;
       }
@@ -1168,6 +1205,8 @@
 
     if (!party.length && !guardOn) {
       // Sozinho: segue a "Recomendada" do jogo (ou a área logo abaixo, se ela render mais EXP/h).
+      // Ela fica numa aba só: Caçadas ou, no Nv 351+, a Fenda.
+      for (const t of ['cacadas', RIFT_TAB]) if (!huntRecBtn()) await goTab(t);
       const nodes = huntAreaNodes(); // lê antes de clicar: na grade a ficha toma o lugar da trilha
       const rec = huntRecBtn();
       if (!rec) { log('Botão "Recomendada" não apareceu.'); await closePanels(); return; }
@@ -1190,7 +1229,9 @@
     const own = own0 || ownLevel();
     const cap = Math.min(own || Infinity, ...party) - (guardOn ? 5 : 0);
     if (!Number.isFinite(cap)) { log('Não consegui ler o meu nível nas Caçadas.'); await closePanels(); return; }
-    dif = await pickDifficulty(cap);
+    // Fenda primeiro (Nv 351+); sem área dela aberta até o limite da party, volta para as Caçadas.
+    if (await goTab(RIFT_TAB)) dif = await pickDifficulty(cap);
+    if (!dif) { await goTab('cacadas'); dif = await pickDifficulty(cap); }
     const nodes = huntAreaNodes();
     const live = nodes.find((n) => n.state === 'live');
     const wanted = nodes.filter((n) => n.start <= cap && n.state !== 'locked').sort((a, b) => b.start - a.start);
@@ -1530,7 +1571,7 @@
   }
   async function openDungeons() {
     if (!(await openHunts())) return false;
-    const tab = findButton((t) => /^masmorras\b/.test(t));
+    const tab = findButton((t) => /^masmorras\b/.test(t) && !/dimensiona|soberano/.test(t));
     if (tab) { click(tab); await sleep(500); }
     if (!(await dgList())) return false;
     const keysView = visQ('.slDgKeysBtn.slDgKindBtnOn'); // a lista "Chaves" esconde o mapa
@@ -1941,7 +1982,7 @@
       click(boostTab);
       await sleep(800); // a aba pergunta ao servidor quantas já foram compradas na semana
       const c = shopCard(BOOST_EXP);
-      if (c && !c.classList.contains('slShopBlocked')) {
+      if (c && !c.classList.contains('slShopBlocked') && !c.classList.contains('slShopOff')) { // Off = limite da semana
         const n = await buyItem(BOOST_EXP, ownedOf(c) + 10, cfg.shopBoostReserve);
         if (n) done.push(`${n} ${BOOST_EXP}`);
       }

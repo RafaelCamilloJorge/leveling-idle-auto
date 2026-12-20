@@ -10,7 +10,7 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 | Encantar | Forja → Encantamento, filtro **Só vestidas** + **Só as que ainda sobem** → **Encantar para +N**, só quando a tentativa é **Garantido** (100%, até +5). Para quando acaba a pedra ou o ouro | A cada 30 min |
 | Imbuir (**desligado** por padrão) | Forja → Imbuir, peças vestidas: nos slots **vazios ou expirados** aplica o **nível I** do primeiro imbuimento da lista (padrão: Frenesi, Força, Execução, Golpe Crítico, Ruptura) que tiver material. Nunca usa o Cristal, nunca troca um imbuimento ativo e para na reserva de ouro da loja | A cada 60 min |
 | Exército | Exército → **Montar melhor time**, **Equipar melhores** em cada sombra do time e vagas 5 e 6 de treino (sombras de rank melhor sobem de nível de graça, sem ouro) | A cada 30 min |
-| Área de caça | Caçadas → **Entrar no portal** da melhor área permitida, em qualquer aba de dificuldade (sozinho: a **★ Recomendada** ou a logo abaixo, a que render mais EXP/h; em party: veja abaixo) | A cada 20 min e ao subir de nível |
+| Área de caça | Caçadas → **Entrar no portal** da melhor área permitida, em qualquer aba de dificuldade e, no Nv 351+, na aba **Fenda Dimensional** (sozinho: a **★ Recomendada** ou a logo abaixo, a que render mais EXP/h; em party: veja abaixo) | A cada 20 min e ao subir de nível |
 | Modo Codex (**desligado** por padrão) | Codex → Monstros: pega a entrada mais antiga (até o seu nível) que ainda não deu os **pontos de talento** (espécie: 20 e 200 abates; variante rara: 1.º abate; chefe de faixa: 1 e 3) → **Ir caçar** → **Caçar** na rota aberta. Fica até pegar os pontos e passa para a próxima; sem nada pendente, volta para a área normal. Entrada sem marco novo em 1 h (rara ou chefe que não aparece) fica de fora por 24 h. Chefes de masmorra e de chave ficam de fora. Em party, quem decide é o líder, e o grupo vai junto | A cada 5 min enquanto tem entrada pendente; sem pendência, olha de novo em 6 h |
 | Expedições | Exército → Expedições → **Coletar tudo** e manda só as Sombras **de fora do time** (nunca as do time) no destino mais alto que cada uma aguenta | A cada 20 min |
 | Missões | Missões → **Resgatar** (Jornada do Caçador e objetivos diários prontos) | A cada 15 min |
@@ -138,6 +138,11 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
 
 ## Histórico
 
+- **1.20.1** – **Nível 351+:** a área recomendada passou para a aba **Fenda Dimensional** das Caçadas e a extensão
+  achava que o painel não tinha aberto ("Não consegui abrir as Caçadas"), deixando a party parada. Agora ela vai
+  para a Fenda quando a party inteira tem nível para ela (senão fica nas Caçadas) e reconhece a caçada atual nas
+  duas abas. **Talentos:** o jogo ignorava o clique da extensão no nó depois que a árvore era arrastada; agora não
+  ignora mais, e o log diz o motivo de cada talento travado. **Boost de EXP:** com o limite da semana atingido, pula sem avisar que o card mudou.
 - **1.20.0** – **Masmorras:** entra sozinha com as chaves da mochila (em grupo só o líder, com a Auto-masmorra;
   chefes de chave em qualquer conta, com Lutas seguidas no máximo), pula por 6 h a que parar com chave sobrando e
   nunca gasta Chave Universal. **Boost de EXP:** na ida ao Brok compra as 10 Cargas da semana (1 milhão cada, só

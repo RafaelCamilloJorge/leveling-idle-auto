@@ -4,23 +4,37 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 
 | O quê | Como | Quando |
 |---|---|---|
-| Pontos de atributo | Status → **Distribuir pela build** (build escolhida) | Quando aparece o **+N** de pontos livres, e a cada 15 min |
-| Talentos | Árvore de Talentos → aprende 1 nível por vez (duplo clique) seguindo o plano da build | A cada 20 min, quando há pontos |
+| Pontos de atributo | Status → **Usar build** (build escolhida) → **Confirmar (N)** | Quando aparece o **+N** de pontos livres, e a cada 15 min |
+| Talentos | Árvore de Talentos → clique no nó, modo **Mínimo**, **+** até o nível do passo e **Confirmar (N)**, seguindo o plano da build | A cada 20 min, quando há pontos |
 | Equipamento | Inventário → **Equipar melhores** (critério escolhido) | A cada 10 min |
 | Encantar | Forja → Encantamento, filtro **Só vestidas** + **Só as que ainda sobem** → **Encantar para +N**, só quando a tentativa é **Garantido** (100%, até +5). Para quando acaba a pedra ou o ouro | A cada 30 min |
 | Imbuir (**desligado** por padrão) | Forja → Imbuir, peças vestidas: nos slots **vazios ou expirados** aplica o **nível I** do primeiro imbuimento da lista (padrão: Frenesi, Força, Execução, Golpe Crítico, Ruptura) que tiver material. Nunca usa o Cristal, nunca troca um imbuimento ativo e para na reserva de ouro da loja | A cada 60 min |
-| Exército | Exército → **Montar melhor time**, **Equipar melhores** em cada sombra do time e vaga 6 de treino | A cada 30 min |
-| Área de caça | Caçadas → **Entrar no portal** da melhor área permitida (sozinho: a **★ Recomendada** ou a logo abaixo, a que render mais EXP/h; em party: veja abaixo) | A cada 20 min e ao subir de nível |
-| Expedições | Exército → Expedições → **Coletar tudo** e manda Sombras **só do Armazém** (nunca do time) no destino mais alto que cada uma aguenta | A cada 20 min |
+| Exército | Exército → **Montar melhor time**, **Equipar melhores** em cada sombra do time e vagas 5 e 6 de treino (sombras de rank melhor sobem de nível de graça, sem ouro) | A cada 30 min |
+| Área de caça | Caçadas → **Entrar no portal** da melhor área permitida, em qualquer aba de dificuldade e, no Nv 351+, na aba **Fenda Dimensional** (sozinho: a **★ Recomendada** ou a logo abaixo, a que render mais EXP/h; em party: veja abaixo) | A cada 20 min e ao subir de nível |
+| Modo Codex (**desligado** por padrão) | Codex → Monstros: pega a entrada mais antiga (até o seu nível) que ainda não deu os **pontos de talento** (espécie: 20 e 200 abates; variante rara: 1.º abate; chefe de faixa: 1 e 3) → **Ir caçar** → **Caçar** na rota aberta. Fica até pegar os pontos e passa para a próxima; sem nada pendente, volta para a área normal. Entrada sem marco novo em 1 h (rara ou chefe que não aparece) fica de fora por 24 h. Chefes de masmorra e de chave ficam de fora. Em party, quem decide é o líder, e o grupo vai junto | A cada 5 min enquanto tem entrada pendente; sem pendência, olha de novo em 6 h |
+| Expedições | Exército → Expedições → **Coletar tudo** e manda só as Sombras **de fora do time** (nunca as do time) no destino mais alto que cada uma aguenta | A cada 20 min |
 | Missões | Missões → **Resgatar** (Jornada do Caçador e objetivos diários prontos) | A cada 15 min |
 | Recompensa Diária | Recompensas Diárias → **Resgatar** | A cada 15 min |
 | Correio | Correio → **Reivindicar tudo** (e de novo ~1 min depois de resgatar a Diária) | A cada 15 min |
-| Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), completa **Poção Grande**, **Poção de Mana Grande**, **Reviver Grande** e **Essência de Extração** até a meta, respeitando uma reserva de ouro, e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
+| Passe do Reino | Eventos → Passe do Reino → aba **Trilha** → **Resgatar tudo (N)** (a Honra vem da caça). Fora da temporada o item some do menu e a extensão pula | A cada 15 min |
+| Coleções | Caçador → Coleções → **Registrar todos · N** → **Registrar N**: cada registro **consome a peça** e dá vida e defesa para sempre. Roda o **Equipar melhores** antes, e o próprio jogo nunca põe as peças vestidas (caçador e sombras) nem as travadas, e deixa de fora as Lendárias ou melhores, encantadas, com gema ou de presente | A cada 30 min |
+| Loja do Brok | Sai da caçada, anda até o **Brok** em Seul (setas + **E**), vende as peças **Comum/Incomum** que sobram (opcional) e as **Raras repetidas**, completa poção de vida, poção de mana, Reviver (o maior tamanho liberado no nível) e **Essência de Extração** até a meta numa compra só por item, respeitando uma reserva de ouro, compra as **Cargas de Boost de EXP** da semana (10, só com mais de 10 milhões de ouro), usa todas na bolsa e volta para a caçada | A cada 6 h, ou logo que a conta estiver na cidade (ex.: depois de morrer) |
+| Masmorras | Caçadas → **Masmorras** → a de nível mais alto liberada com chave na mochila: em grupo (líder ou sem party) com a **Auto-masmorra**, chefe de chave com **Lutas seguidas** no máximo (veja abaixo) | A cada 30 min |
+| Promoção de rank | No limite do rank ("Promoção necessária" no HUD): menu → **Promoção** → **Iniciar teste**, espera o resultado, fecha o aviso e volta para a caçada. Tentar é grátis e não tira EXP; a morte no teste não conta na trava de morte | A cada 30 min, só no limite do rank |
 
 > **Em party** a área precisa servir para todo mundo: o limite é o **menor nível** entre você e
-> os membros (lido no quadro da party). A extensão escolhe a maior área da trilha que começa até
-> esse nível, pulando as trancadas e as com Precisão no vermelho. Se essa já for a atual, fica.
-> Trocar de área não tira a conta da party.
+> os membros (lido no quadro da party). A extensão olha as abas de dificuldade da trilha (Normal
+> 1-70, Difícil 71-140, Pesadelo 141-210...), da mais alta liberada para baixo, e escolhe a maior
+> área que começa até esse nível, pulando as trancadas e as com Precisão no vermelho. Se essa já for
+> a atual, fica. Trocar de área não tira a conta da party.
+>
+> **Masmorras:** a cada 30 min a extensão abre Caçadas → **Masmorras** e entra na de nível mais alto
+> liberada que tenha chave na mochila. Masmorra em grupo: só o líder (leva a party) ou quem está sem
+> party, com a **Auto-masmorra** ligada. Chefe de chave (solo): qualquer conta, com **Lutas seguidas**
+> no máximo. O jogo repete até as chaves acabarem. Se a corrida parar com chave sobrando (derrota), a
+> extensão pula essa masmorra por 6 h; se o jogo pedir **Chave Universal**, cancela e pula por 24 h.
+> Durante a corrida (o quadro "Caçando agora" some) ela não troca de área, não vai ao Brok, não tenta
+> a promoção e não puxa o membro de volta para a caçada do grupo.
 >
 > **Trava de morte:** com 2 mortes em 15 min, a extensão passa a caçar **uma área abaixo** (limite
 > 5 níveis menor) por 60 min e depois volta para a área normal. Ela também fecha o aviso
@@ -29,10 +43,17 @@ Extensão para o **IdleDeck** (também funciona como script do Tampermonkey) que
 
 > **Loja do Brok:** a loja só abre falando com ele na cidade. O caçador sempre aparece no mesmo
 > ponto ao sair da caçada (na escada, debaixo do portal); a extensão anda ~2 s para baixo e ~1,5 s
-> para a esquerda, aperta **E** e, se a loja não abrir, procura em volta. Metas padrão: 300 Poções
-> Grandes, 100 de Mana Grande, 20 Revivers Grandes, sem deixar o ouro cair abaixo de 20.000. Tem um
+> para a esquerda, aperta **E** e, se a loja não abrir, procura em volta. Metas padrão: 300 poções
+> de vida, 100 de mana, 20 Revivers, sem deixar o ouro cair abaixo de 20.000 (máximo do jogo: 10.000
+> poções e 999 Revivers). A meta de essência é o maior entre o mínimo do painel e os abates/h medidos
+> × horas até a próxima ida (+20%), até 9.999. **Vender peças Comum/Incomum** (desligado por padrão)
+> marca na tela "Vender itens" só Armas, Armadura e Acessórios dessas raridades; o jogo já esconde
+> as peças vestidas e as das sombras, e a venda é cancelada se aparecer peça Épica ou melhor.
+> **Vender Raras repetidas** (ligado por padrão) fica com a Rara de maior nível de cada nome e vende
+> as outras; as trancadas e as encantadas nunca são vendidas. **Limitar Raras na mochila** (desligado
+> por padrão) vende também as de menor nível até sobrarem 50 (o máximo é ajustável). Tem um
 > botão **Comprar agora** no painel. Se o mapa de Seul mudar, a rota pode parar de achar o Brok
-> (o log avisa "não achei o Brok").
+> (o log avisa "não achei o Brok"). Quando não acha, tenta de novo em 15 min, até 3 vezes seguidas.
 
 Tudo é configurável no botão **AUTO** que aparece no canto inferior esquerdo do jogo.
 
@@ -112,11 +133,65 @@ no IdleDeck ao mesmo tempo: o jogo derruba uma das sessões.
   e `"version"` no `manifest.json`.
 - Teste no IdleDeck com **Recarregar da pasta** e confira o log no painel **AUTO**.
 - O jogo usa classes CSS como `.slHudPoints` (o "+N" de pontos), `.slInvBestBtn`
-  (Equipar melhores), `.slShBestBtn` (Montar melhor time), `.slHuntAccBad` (Precisão insuficiente) e `button.slGmItem` (itens do
-  Menu do Caçador). Se o jogo mudar, é por aí que algo quebra.
+  (Equipar melhores), `.slShBestBtn` (Montar melhor time), `.slHuntAccBad` (Precisão insuficiente), `button.slGmItem` (itens do
+  menu completo) e `button.slHudDockBtn` / `button.slHudDrawerItem` (dock do HUD e sua gaveta). Se o jogo mudar, é por aí que algo quebra.
 
 ## Histórico
 
+- **1.20.1** – **Nível 351+:** a área recomendada passou para a aba **Fenda Dimensional** das Caçadas e a extensão
+  achava que o painel não tinha aberto ("Não consegui abrir as Caçadas"), deixando a party parada. Agora ela vai
+  para a Fenda quando a party inteira tem nível para ela (senão fica nas Caçadas) e reconhece a caçada atual nas
+  duas abas. **Talentos:** o jogo ignorava o clique da extensão no nó depois que a árvore era arrastada; agora não
+  ignora mais, e o log diz o motivo de cada talento travado. **Boost de EXP:** com o limite da semana atingido, pula sem avisar que o card mudou.
+- **1.20.0** – **Masmorras:** entra sozinha com as chaves da mochila (em grupo só o líder, com a Auto-masmorra;
+  chefes de chave em qualquer conta, com Lutas seguidas no máximo), pula por 6 h a que parar com chave sobrando e
+  nunca gasta Chave Universal. **Boost de EXP:** na ida ao Brok compra as 10 Cargas da semana (1 milhão cada, só
+  com mais de 10 milhões de ouro) e usa todas na bolsa; o tempo soma e só corre caçando.
+- **1.19.0** – Área de caça em party: a trilha das Caçadas tem abas de dificuldade (Normal, Difícil, Pesadelo...),
+  e o painel abre na aba da caçada atual. A extensão só lia essa aba, então a party ficava presa no topo do Normal
+  (Nv 66-70). Agora ela escolhe a aba mais alta com área aberta até o menor nível da party. Numa masmorra, chefe
+  de chave ou Fenda, não troca de área, não vai ao Brok e não tenta a promoção. Loja: vende as **Raras
+  repetidas** (fica a de maior nível de cada nome) e tem um limite opcional de Raras na mochila (desligado, 50).
+- **1.18.0** – Duas tarefas novas: **Passe do Reino** (resgata os prêmios da trilha junto com Missões, Diária e
+  Correio) e **Coleções** (registra as peças prontas no Arsenal: vida e defesa para sempre). As Coleções vêm
+  ligadas e podem ser desligadas em AUTO → Equipamento.
+- **1.17.3** – Missões (atualização do jogo de 09/12): na Jornada, o **Resgatar** só aparece no passo aberto, e o
+  próximo passo pronto fica fechado depois de cada resgate. A extensão abre o passo pronto, resgata e repete, inclusive
+  o **Resgatar prêmio** do capítulo. Depois passa na aba **Objetivos diários**, se ela tiver contador. Antes, nada da
+  Jornada era resgatado.
+- **1.17.2** – Atualização do jogo no HUD e nos Talentos:
+  - O menu virou um dock com uma gaveta por categoria (Caçador, Social...). A extensão abre os painéis pela
+    gaveta, achando o item pelo id do painel. Antes, a Forja e o Correio não abriam.
+  - Nos Talentos, o duplo clique deixou de aprender. Agora o clique no nó monta um plano, que só vale depois do
+    **Confirmar (N)**. A extensão usa o modo **Mínimo**, sobe com **+** até o nível do passo e confirma. Antes,
+    todos os passos apareciam como travados e os pontos ficavam parados.
+- **1.17.1** – Atualização do jogo na ficha do caçador: o "Distribuir pela build" virou **Usar build**, que só
+  preenche os pontos, e é o **Confirmar (N)** que distribui. A extensão não reconhecia a ficha aberta e não
+  conseguia fechá-la, o que também travava a Forja e o Correio.
+- **1.17.0** – Modo Codex (desligado por padrão). O Eco do Codex está desligado no jogo (a tabela da wiki mostra
+  "não" para todos os tipos), então os pontos de talento das entradas antigas só vêm de abates diretos. O modo
+  volta aos mapas antigos pelo **Ir caçar** do Codex, entrada por entrada, e depois retoma a área normal.
+- **1.16.1** – Talentos: um passo que o jogo não deixa aprender (pré-requisito, ramo ou escolha fechados) não
+  trava mais o plano inteiro; a extensão pula o passo e gasta os pontos nos seguintes. Só guarda os pontos
+  quando faltam pontos para o custo do próximo passo (o custo de cada nó agora vem em `talent-plans.js`). O log
+  diz quantos pontos sobraram e quais passos estão travados.
+- **1.16.0** – Teste de promoção automático: no limite do rank, tenta a cada 30 min (painel Promoção →
+  Iniciar teste), espera o resultado, fecha o aviso e volta para a caçada. As poções do teste seguem a
+  Auto-Poção do jogo.
+- **1.15.3** – Loja do Brok: fecha a loja e a tela de venda pelo ✕ de cada janela (o Escape só fechava a da
+  frente e a outra ficava aberta). Na cidade com lag: espera 5 s antes de andar, dá 2 s para a loja abrir e
+  confere se ela abriu atrasada; se não achar o Brok, tenta de novo em 15 min (até 3 vezes seguidas).
+- **1.15.2** – "Não consegui abrir o Exército": o painel novo lembra a última aba (Sombras, Seladas,
+  Despertas) e a extensão só reconhecia Time e Expedições, então apertava o atalho de novo e fechava o
+  painel. Agora reconhece o cabeçalho do painel em qualquer aba e troca de aba pelo `data-tab`. Os painéis
+  abrem primeiro pelo item do menu do jogo, sem clicar em botões do HUD que podem abrir outro painel.
+- **1.15.1** – Atualização do jogo de 19/11 (uma sombra por espécie): o time virou um quadro (vaga 1 em campo,
+  2–6 da sua sombra), a qualidade saiu e o "Armazém" das expedições virou "Fora do time". A vaga de treino
+  conta só rank, Desperta (+50%) e Monarca (+5%) e agora usa as vagas 5 e 6 (opção "Quantas"); sem sombra
+  melhor, devolve a mesma sombra à vaga.
+- **1.15.0** – Loja do Brok: compra digitando a quantidade (uma compra por item, em vez de 50 em 50), escolhe
+  o maior tamanho de poção/Reviver liberado no nível, a meta de essência acompanha os abates/h e, opcional,
+  vende as peças Comum/Incomum da mochila antes das compras.
 - **1.14.0** – Imbuimento automático (desligado por padrão): nível I nos slots vazios ou expirados das peças
   vestidas, pela ordem do painel, sem Cristal e respeitando a reserva de ouro.
 - **1.13.0** – Log: uma linha por hora com EXP/h, abates/h e ouro/h da caçada e a essência que dá para as

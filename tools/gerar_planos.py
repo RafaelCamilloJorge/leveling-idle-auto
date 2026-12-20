@@ -119,7 +119,8 @@ arvores = {n['id']: n['arvore'] for n in nos.values()}
 js = ('// Gerado por tools/gerar_planos.py a partir da wiki oficial. Não edite à mão.\n'
       f'window.__lvlTalentPlans = {json.dumps(saida, ensure_ascii=False)};\n'
       f'window.__lvlTalentTree = {json.dumps(arvores, ensure_ascii=False)};\n'
-      f'window.__lvlTalentName = {json.dumps({n["id"]: n["nome"] for n in nos.values()}, ensure_ascii=False)};\n')
+      f'window.__lvlTalentName = {json.dumps({n["id"]: n["nome"] for n in nos.values()}, ensure_ascii=False)};\n'
+      f'window.__lvlTalentCost = {json.dumps({n["id"]: n["custoPorNivel"] for n in nos.values()})};\n')
 out = pathlib.Path(__file__).resolve().parent.parent / 'extension' / 'talent-plans.js'
 out.write_text(js, encoding='utf-8')
 print('ok', out, {cl: [len(b['passos']) for b in v] for cl, v in saida.items()})

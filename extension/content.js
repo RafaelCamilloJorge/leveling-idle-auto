@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Leveling Idle - Auto Pontos & Equipar
 // @namespace    leveling-idle-auto
-// @version      1.14.0
+// @version      1.17.1
 // @description  Distribui pontos pela build, equipa os melhores itens, monta o melhor time do Exército e vai para a área de caça recomendada, sozinho.
 // @match        https://levelingidle2d.com.br/jogar*
 // @run-at       document-idle
@@ -12,7 +12,7 @@
  * Como funciona
  * -------------
  * O script só clica nos botões que o próprio jogo já tem, como você faria na mão:
- *   - Status  -> "Distribuir pela build" (na build escolhida) -> confirma.
+ *   - Status  -> "Usar build" (na build escolhida) -> "Confirmar (N)".
  *   - Inventário -> "Equipar melhores" (com o critério escolhido) -> confirma.
  *   - Exército -> "Montar melhor time".
  *   - Caçadas -> "★ Recomendada" -> "Entrar no portal" (se não for a área atual).
@@ -59,7 +59,8 @@
     autoTeam: true,         // roda o "Montar melhor time" do Exército
     teamEveryMin: 30,
     shadowGear: true,       // "Equipar melhores" em cada sombra do time
-    shadowTrainee: true,    // vaga 6 para a sombra de fora com multiplicadores melhores (para upar)
+    shadowTrainee: true,    // vagas de treino: sombra de fora com multiplicadores melhores (para upar)
+    traineeSlots: 2,        // 1 = só a vaga 6; 2 = vagas 5 e 6
     autoHunt: true,         // vai para a área "Recomendada" pelo jogo nas Caçadas
     huntEveryMin: 20,
     expCompare: true,       // sozinho: mede o EXP/h da recomendada e da área logo abaixo e fica na melhor
@@ -67,15 +68,27 @@
     autoTalents: true,      // investe os pontos de talento pelo plano da build
     talentBuild: '',        // '' = mesmo nome da build de atributos (ou a 1ª da classe)
     talentsEveryMin: 20,
-    autoRewards: true,      // resgata Missões, Diária e Correio
+    autoRewards: true,      // resgata Missões, Diária, Correio e Passe do Reino
     rewardsEveryMin: 15,
-    autoExped: true,        // coleta e manda Sombras do Armazém em expedição
+    autoCollections: true,  // "Registrar todos" das Coleções (consome peças que sobram; o jogo protege as valiosas)
+    collectionsEveryMin: 30,
+    autoExped: true,        // coleta e manda Sombras de fora do time em expedição
     expedEveryMin: 20,
     autoEnchant: true,      // encanta as peças vestidas só enquanto for "Garantido" (até +5)
     enchantEveryMin: 30,
     autoImbue: false,       // imbuimento nível I nas peças vestidas; desligado até compensar o ouro e o material
     imbueEveryMin: 60,
     imbueOrder: 'Frenesi, Força, Execução, Golpe Crítico, Ruptura', // o primeiro que tiver material
+    autoPromo: true,        // no limite do rank, tenta o teste de promoção (grátis, sem perder EXP)
+    promoEveryMin: 30,
+    autoDungeon: true,      // entra na masmorra/chefe de chave mais alto com chave na mochila (em grupo só o líder)
+    dungeonEveryMin: 30,
+    dgLast: '',             // última em que entrou: se voltar com chave sobrando, a corrida não foi limpa
+    dgCool: {},             // nome -> até quando pular (derrota, Chave Universal ou erro ao entrar)
+    autoCodex: false,      // volta aos mapas antigos até pegar os pontos de talento do Codex
+    codexTarget: null,      // entrada atual: {id, name, done, since}
+    codexSkip: {},          // id -> até quando pular (sem rota aberta ou sem marco novo)
+    codexIdleUntil: 0,      // nada pendente: só olha o Codex de novo depois disto
     deathGuard: true,       // depois de mortes seguidas, caça uma área abaixo por um tempo
     deathLimit: 2,          // mortes...
     deathWindowMin: 15,     // ...dentro desta janela
@@ -85,7 +98,14 @@
     shopHp: 300,            // Poção Grande
     shopMp: 100,            // Poção de Mana Grande
     shopRevive: 20,         // Reviver Grande
-    shopEssence: 1000,      // Essência de Extração (ARISE), 1 de ouro cada
+    shopEssence: 1000,      // Essência de Extração (ARISE), 1 de ouro cada: mínimo; sobe com os abates/h medidos
+    shopSellJunk: false,    // vende ao Brok as peças Comum e Incomum que sobram na mochila
+    shopSellRareDups: true, // vende ao Brok as peças Raras repetidas (fica a de maior nível de cada nome)
+    shopRareCap: false,     // além disso, deixa no máximo shopRareMax peças Raras na mochila
+    shopRareMax: 50,
+    shopBoostExp: true,     // compra as Cargas de Boost de EXP da semana (o jogo limita a 10, 1M cada) e usa na bolsa
+    shopBoostReserve: 10000000, // só compra boost com o ouro acima disto
+    lastKph: 0,
     shopGoldReserve: 20000, // nunca deixa o ouro cair abaixo disto
     lastShop: 0,
     deaths: [],
@@ -188,6 +208,10 @@
 
   async function openStatus() {
     if (statusOpen()) return true;
+    if (charOpen()) { // ficha aberta em outra aba (Classe, Perfil)
+      const tab = findButton((t) => /^status( \d+)?$/.test(t));
+      if (tab) { click(tab); if (await waitFor(statusOpen, 2000)) return true; }
+    }
     // No IdleDeck (painel estreito) o menu CAÇADOR some e a tecla C simulada
     // não é aceita: o "+N" de pontos (.slHudPoints) e o selo de nível
     // (.slHudSeal) do cartão do personagem abrem o Status direto.
@@ -202,7 +226,10 @@
     }
     return !!(await waitFor(statusOpen, 4000));
   }
-  const statusOpen = () => findButton((t) => t === 'distribuir pela build');
+  // Ficha do caçador (janela "CAÇADOR", abas Status / Classe / Perfil). A aba Status tem
+  // section.slCharAttrs (pontos de atributo) e section.slCharBuilds (botões "Usar build").
+  const charOpen = () => visQ('.slCharHero, .slCharAttrs');
+  const statusOpen = () => visQ('.slCharAttrs');
 
   async function openInventory() {
     if (invOpen()) return true;
@@ -220,16 +247,25 @@
     const b = document.querySelector('.slShBestBtn');
     return visible(b) ? b : null;
   };
-  const armyOpen = () => armyBestBtn() || [...document.querySelectorAll('.slShTeamGrid, .slShExPill')].find(visible) || null;
+  // .slShBanner é o cabeçalho do painel em todas as abas (Time, Sombras, Seladas, Despertas, Expedições).
+  const armyOpen = () => armyBestBtn() || [...document.querySelectorAll('.slShBanner, .slShTeam, .slShExPill')].find(visible) || null;
+  // Abas do painel do Exército: button.slTab[data-tab="team" | "expedition"] (o texto fica de reserva).
+  const armyTab = (id, re) => visQ(`.slTab[data-tab="${id}"]`) || findButton((t) => re.test(t));
 
-  // Itens dos menus do jogo (button.slGmItem com rótulo .slGmItemLabel).
-  // labelRe pode ser o id do painel (data-id do item, ex.: 'mail') ou um regex do rótulo.
-  const menuItem = (labelRe, needVisible) => [...document.querySelectorAll('button.slGmItem')].find((b) => {
+  // Itens dos menus do jogo: button.slGmItem (menu completo, rótulo .slGmItemLabel) e
+  // button.slHudDrawerItem (gaveta do dock do HUD, rótulo .slHudDrName). Os dois têm data-id = id do painel.
+  // labelRe pode ser o id do painel (data-id do item, ex.: 'mail') ou um regex do rótulo. Prefira o id:
+  // na gaveta o rótulo vem colado no contador de pendências ("Talentos5").
+  const MENU_ITEMS = 'button.slGmItem, button.slHudDrawerItem';
+  const menuItem = (labelRe, needVisible) => [...document.querySelectorAll(MENU_ITEMS)].find((b) => {
     if (typeof labelRe === 'string') return b.dataset.id === labelRe && (!needVisible || visible(b));
-    const lbl = b.querySelector('.slGmItemLabel') || b;
+    const lbl = b.querySelector('.slGmItemLabel, .slHudDrName') || b;
     return labelRe.test(norm(lbl.innerText || lbl.textContent)) && (!needVisible || visible(b));
   }) || null;
-  const anyMenuOpen = () => [...document.querySelectorAll('button.slGmItem')].some(visible);
+  const anyMenuOpen = () => [...document.querySelectorAll(MENU_ITEMS)].some(visible);
+  // Dock do HUD (30/11): um button.slHudDockBtn por categoria (aria-label "Caçador", "Social"...) abre a gaveta.
+  const dockBtn = (categoryRe) => [...document.querySelectorAll('button.slHudDockBtn')]
+    .find((b) => categoryRe.test(norm(b.getAttribute('aria-label') || b.textContent))) || null;
   let menuOpener = null; // botão que abriu o menu (clicar de novo fecha; Escape não fecha)
 
   // Abre um painel pelo menu do jogo. No layout largo o menu tem abas por categoria
@@ -237,7 +273,15 @@
   // dentro de .slHudMenu que abre o menu completo.
   async function openFromGameMenu(labelRe, categoryRe, isOpen, hotkey) {
     if (isOpen()) return true;
-    const opener = findButton((t) => categoryRe.test(t))
+    // Primeiro o item do menu do jogo (button.slGmItem existe mesmo com o menu fechado): o clique
+    // abre o painel direto, sem clicar em botões do HUD que podem abrir outro painel (ex.: Promoção).
+    const direct = menuItem(labelRe, false);
+    if (direct) {
+      direct.click();
+      if (await waitFor(isOpen, 3000)) return true;
+    }
+    const dock = dockBtn(categoryRe);
+    const opener = dock || findButton((t) => categoryRe.test(t))
       || buttons(document.querySelector('.slHudMenu') || document.createElement('div'))[0];
     if (opener) {
       menuOpener = opener;
@@ -247,29 +291,28 @@
         click(item);
         if (await waitFor(isOpen, 4000)) return true;
       }
-      if (anyMenuOpen()) { pressKey('Escape', 'Escape'); await sleep(300); }
-    }
-    // Item do menu já existe, mesmo escondido: o clique dispara o mesmo atalho.
-    const hidden = menuItem(labelRe, false);
-    if (hidden) {
-      hidden.click();
-      if (await waitFor(isOpen, 3000)) return true;
+      // A gaveta do dock fecha clicando no botão de novo; o menu completo fecha com Escape.
+      if (anyMenuOpen()) { if (dock) click(dock); else pressKey('Escape', 'Escape'); await sleep(300); }
     }
     if (hotkey) pressKey(hotkey[0], hotkey[1]);
     return !!(await waitFor(isOpen, 3000));
   }
 
-  const armyMenuItem = (needVisible) => menuItem(/^exercito\b/, needVisible);
-  const openArmy = () => openFromGameMenu(/^exercito\b/, /(^|\s)cacador$/, armyOpen, ['h', 'KeyH']);
+  const openArmy = () => openFromGameMenu('shadows', /(^|\s)cacador$/, armyOpen, ['h', 'KeyH']);
 
-  // Caçadas: painel com o botão "★ Recomendada" e o "Entrar no portal" da área escolhida.
+  // Caçadas: painel com abas (Caçadas, Masmorras, Fenda Dimensional...), o botão "★ Recomendada" e o
+  // "Entrar no portal" da área escolhida. A "Recomendada" só aparece na aba que tem a área recomendada:
+  // no Nv 351+ ela fica na Fenda, então o painel aberto é reconhecido pela raiz .slHunts.
   const huntRecBtn = () => findButton((t) => t.length < 20 && /recomendada$/.test(t));
-  const huntsOpen = () => huntRecBtn();
-  const openHunts = () => openFromGameMenu(/^cacadas\b/, /(^|\s)aventura$/, huntsOpen, ['m', 'KeyM']);
+  const huntsOpen = () => visQ('.slHunts') || huntRecBtn() || visQ('.slDgKinds');
+  // Fenda Dimensional (Nv 351+): mesma trilha das Caçadas, com as dificuldades Fenda I, II e III.
+  // Fechada, o rótulo da aba ganha "Em breve" e deixa de bater com o nome.
+  const RIFT_TAB = 'fenda dimensional';
+  const openHunts = () => openFromGameMenu('hunts', /(^|\s)aventura$/, huntsOpen, ['m', 'KeyM']);
 
   async function closePanels() {
     for (let i = 0; i < 3; i++) {
-      if (!statusOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen()) break;
+      if (!charOpen() && !invOpen() && !armyOpen() && !huntsOpen() && !talOpen() && !rewardsPanelOpen() && !forgeOpen() && !promoOpen() && !codexOpen() && !colOpen()) break;
       pressKey('Escape', 'Escape');
       await sleep(350);
     }
@@ -297,23 +340,11 @@
     return m ? toNum(m[1]) : 0;
   }
 
-  // Lista as builds visíveis: [{name, button}]
+  // Builds da classe: article.slCharBuild com o nome em .slCharBuildName e o botão "Usar build".
   function readBuilds() {
-    const list = [];
-    for (const b of buttons()) {
-      if (norm(b.innerText) !== 'distribuir pela build') continue;
-      // sobe até o "card" da build (o bloco que tem as porcentagens STR/AGI/...)
-      let card = b.parentElement;
-      for (let i = 0; i < 6 && card; i++) {
-        const txt = card.innerText || '';
-        if (/%/.test(txt) && txt.length < 800) break;
-        card = card.parentElement;
-      }
-      const lines = (card ? card.innerText : '').split('\n').map((s) => s.trim()).filter(Boolean);
-      const name = lines.find((l) => norm(l) !== 'distribuir pela build') || `Build ${list.length + 1}`;
-      list.push({ name, button: b });
-    }
-    return list;
+    return [...document.querySelectorAll('article.slCharBuild')].filter(visible)
+      .map((a) => ({ name: (a.querySelector('.slCharBuildName')?.textContent || '').trim(), button: a.querySelector('button.slCharBuildBtn') }))
+      .filter((b) => b.name && b.button);
   }
 
   async function doPoints() {
@@ -332,17 +363,15 @@
 
     const chosen = builds.find((b) => norm(b.name) === norm(cfg.buildName))
       || builds.find((b) => isPreferred(b.name)) || builds[0];
-    const before = new Set(buttons().filter((b) => norm(b.innerText) === 'distribuir pela build'));
+    // "Usar build" só preenche o rascunho (nada é gasto); o "Confirmar (N)" do rascunho distribui.
     click(chosen.button);
-
-    // Diálogo de confirmação: um botão "Distribuir pela build" novo, ao lado de "Cancelar".
-    const confirm = await waitFor(() =>
-      buttons().find((b) => norm(b.innerText) === 'distribuir pela build' && !before.has(b)), 5000);
-    if (!confirm) { log('Confirmação da build não apareceu.'); await closePanels(); return; }
-    await waitFor(() => !confirm.disabled, 4000);
+    const confirm = await waitFor(() => { const b = visQ('button.slCharDraftOk'); return b && !b.disabled ? b : null; }, 5000);
+    if (!confirm) { log(`A build "${chosen.name}" não preencheu os pontos.`); await closePanels(); return; }
     await sleep(400);
     click(confirm);
-    log(`Distribuí ${free} ponto(s) pela build "${chosen.name}".`);
+    // Deu certo quando o rascunho some (o jogo só limpa o rascunho depois de gravar os pontos).
+    const ok = await waitFor(() => !visQ('.slCharDraft'), 6000);
+    log(ok ? `Distribuí ${free} ponto(s) pela build "${chosen.name}".` : `Cliquei em Confirmar na build "${chosen.name}", mas os pontos não foram gravados.`);
     await sleep(800);
     await closePanels();
   }
@@ -389,7 +418,7 @@
   //     (100%, até +5). Acima disso a falha gasta a pedra: isso fica com o jogador.
   // ---------------------------------------------------------------------------
   const forgeOpen = () => visQ('.slForgeTabs');
-  const openForge = () => openFromGameMenu(/^forja\b/, /(^|\s)cacador$/, forgeOpen, null);
+  const openForge = () => openFromGameMenu('forge', /(^|\s)cacador$/, forgeOpen, null);
   const forgeList = () => document.querySelector('.slForgeList');
   const forgeIdle = () => { const l = forgeList(); return l && l.getAttribute('aria-busy') !== 'true' ? l : null; };
   const forgeItems = () => [...(forgeList() ? forgeList().querySelectorAll('.slForgeTile, .slForgeRow') : [])].filter(visible);
@@ -556,6 +585,46 @@
   }
 
   // ---------------------------------------------------------------------------
+  // 2c) Teste de promoção: no limite do rank ("Promoção necessária" no HUD), abre o painel
+  //     Promoção (.prm) e clica em "Iniciar teste" (button.prmStart). Tentar é grátis e não tira
+  //     EXP; as poções seguem a Auto-Poção do jogo. Espera o resultado e fecha o aviso.
+  // ---------------------------------------------------------------------------
+  let promoAt = 0; // início da última tentativa: a morte no teste não conta na trava de morte
+  const atRankCap = () => [document.querySelector('.slHudCard'), document.querySelector('section.slStripAuto'),
+    ...document.querySelectorAll('[aria-label*="romo"]')]
+    .some((el) => el && /promocao necessaria/.test(norm(`${el.innerText || ''} ${el.getAttribute('aria-label') || ''}`)));
+  const promoOpen = () => visQ('.prm');
+  const promoResult = () => [...document.querySelectorAll('.slHudPopupWin, .slHudPopupLoss, .slHudPopupEnded')]
+    .find((p) => visible(p) && /promovido|reprovado|teste/.test(norm(p.innerText))) || null;
+
+  async function doPromotion() {
+    // Aviso do jogo ao chegar no limite: "Abrir promoção" já abre o painel.
+    const notice = visQ('.slPromoNotice');
+    const openBtn = notice && buttons().find((b) => visible(b) && /^abrir promocao\b/.test(norm(b.innerText)));
+    if (openBtn) { click(openBtn); await sleep(600); }
+    if (!(await openFromGameMenu('promotion', /(^|\s)cacador$/, promoOpen, null))) {
+      log('Promoção: não consegui abrir o painel.');
+      await closePanels();
+      return;
+    }
+    await waitFor(() => visQ('.prm .prmTest, .prm .prmMax'), 5000); // o painel carrega o estado do servidor
+    const start = visQ('.prm .prmTest.ready button.prmStart');
+    if (!start || start.disabled) { await closePanels(); return; } // nível ainda abaixo do teste, morto ou em chefe
+    const title = (visQ('.prm .prmTitle')?.textContent || 'teste de promoção').trim();
+    promoAt = Date.now();
+    click(start);
+    log(`Promoção: comecei o ${title.toLowerCase()}.`);
+    // A luta dura até ~4 min (fúria) mais o tempo de morrer ou vencer; o loop fica parado aqui.
+    const res = await waitFor(promoResult, 8 * 60000, 1000);
+    if (!res) { log('Promoção: não vi o resultado do teste.'); return; }
+    const won = /promovido/.test(norm(res.innerText));
+    log(won ? 'Promoção: passei no teste!' : `Promoção: reprovado; tento de novo em ${cfg.promoEveryMin} min.`);
+    const close = buttons(res).find((b) => /^fechar\b/.test(norm(b.innerText)));
+    if (close) click(close);
+    await sleep(3000); // o jogo leva de volta para a cidade
+  }
+
+  // ---------------------------------------------------------------------------
   // 3) Exército: "Montar melhor time"
   // ---------------------------------------------------------------------------
   async function doTeam() {
@@ -563,64 +632,73 @@
     await sleep(400);
     // Se o painel abriu em outra aba (Exército/Expedições), volta para "Time".
     if (!armyBestBtn()) {
-      const tab = findButton((t) => /^time\b/.test(t));
+      const tab = armyTab('team', /^time\b/);
       if (tab) { click(tab); await waitFor(armyBestBtn, 2500); }
     }
     const best = armyBestBtn();
     if (!best) { log('Botão "Montar melhor time" não apareceu.'); await closePanels(); return; }
     if (best.disabled) log('Time já é o melhor.');
     else { click(best); log('Montei o melhor time do Exército.'); await sleep(1200); }
-    if (cfg.shadowTrainee) await trainSlot();
+    if (cfg.shadowTrainee) for (const slot of [6, 5].slice(0, cfg.traineeSlots === 1 ? 1 : 2)) await trainSlot(slot);
     if (cfg.shadowGear) await gearTeam();
     await closePanels();
   }
 
-  // Cards do time (aba Time): .slShTCard com o número da vaga em .slShTCardSlot; vaga vazia = .slShTCardEmpty.
-  const teamCard = (slot) => [...document.querySelectorAll('.slShTeamGrid .slShTCard')]
+  // Cards do time (aba Time, quadro .slShTeam: vaga 1 em campo e vagas 2–6): .slShTCard com o número
+  // da vaga em .slShTCardSlot; vaga vazia = .slShTCardEmpty.
+  const teamCard = (slot) => [...document.querySelectorAll('.slShTeam .slShTCard')]
     .find((c) => norm(c.querySelector('.slShTCardSlot')?.textContent) === String(slot));
   const teamSideBtn = (label) => waitFor(() => [...document.querySelectorAll('.slShTeamSide button')]
     .find((b) => visible(b) && norm(b.innerText) === label), 2000);
 
-  // Multiplicadores fixos da sombra que aparecem no card (wiki: rank, Desperta, Potencial pela
-  // qualidade, especialização Monarca). O nível não entra: ele sobe sozinho no time.
-  // shortcut: a origem do corpo (×1 a ×2) não aparece no card e fica de fora da conta.
+  // Multiplicadores fixos da sombra que aparecem no card (wiki: rank, Desperta +50%, Monarca +5%).
+  // O nível não entra: ele sobe sozinho no time.
+  // shortcut: a origem do corpo (×1 a ×2) e o Potencial (até +35%) não aparecem na lista de escolha
+  // e ficam de fora da conta.
   const RANK_MULT = { normal: 1, elite: 1.25, cavaleiro: 1.6, 'cavaleiro de elite': 2, general: 2.6, marechal: 3.3, 'grande marechal': 4.2 };
-  const QUALITY_MULT = { bruta: 1, refinada: 1.1, superior: 1.25, perfeita: 1.35, absoluta: 1.45 };
   function shadowMult(el) {
-    const t = (sel) => norm(el.querySelector(sel)?.textContent).replace(/[\d.,]/g, '').trim();
-    return (RANK_MULT[t('.slShRank')] || 1) * (QUALITY_MULT[t('.slShQ')] || 1)
-      * (el.querySelector('.slShAwake') ? 1.2 : 1) * (el.querySelector('.slShSpecRare') ? 1.05 : 1);
+    const rank = norm(el.querySelector('.slShRank')?.textContent).replace(/[\d.,]/g, '').trim();
+    return (RANK_MULT[rank] || 1) * (el.querySelector('.slShAwake') ? 1.5 : 1) * (el.querySelector('.slShMonarch') ? 1.05 : 1);
   }
 
-  // Vaga de treino: o "Montar melhor time" olha só o poder de agora, então uma sombra de nível
-  // baixo com multiplicadores melhores nunca entra para upar. Troca a vaga 6 pela de fora do time
-  // com o maior multiplicador (10% acima da que sai). A lista do jogo mostra as 40 mais fortes.
-  async function trainSlot() {
-    const last = teamCard(6);
+  // Vagas de treino: o "Montar melhor time" olha só o poder de agora, então uma sombra de nível
+  // baixo com multiplicadores melhores nunca entra para upar. Troca a vaga (6, e a 5 com 2 vagas)
+  // pela de fora do time com o maior multiplicador (10% acima da que sai). As vagas 5 e 6 quase
+  // nunca vão a campo: não levam dano, ganham EXP e só usam o especial.
+  async function trainSlot(slot) {
+    const last = teamCard(slot);
     if (!last || last.classList.contains('slShTCardEmpty')) return; // time incompleto: o "Montar melhor time" resolve
     const outMult = shadowMult(last);
+    const outName = norm(last.querySelector('.slShTCardName')?.textContent);
     click(last);
     const rm = await teamSideBtn('tirar do time');
     if (!rm) return;
     click(rm);
-    const empty = await waitFor(() => (teamCard(6)?.classList.contains('slShTCardEmpty') ? teamCard(6) : null), 3000);
+    const empty = await waitFor(() => (teamCard(slot)?.classList.contains('slShTCardEmpty') ? teamCard(slot) : null), 3000);
     if (!empty) return;
     click(empty);
     await waitFor(() => document.querySelector('.slShSwap .slShSwapCard'), 4000);
-    const pick = [...document.querySelectorAll('.slShSwap .slShSwapCard')]
+    const cards = [...document.querySelectorAll('.slShSwap .slShSwapCard')];
+    const nameOf = (el) => (el.querySelector('.slShSwapName')?.textContent || 'sombra').trim();
+    const pick = cards
       .map((el) => ({ el, mult: shadowMult(el), power: num(el.querySelector('.slShPower')?.textContent) }))
       .filter((c) => c.mult >= outMult * 1.1)
       .sort((a, b) => b.mult - a.mult || b.power - a.power)[0];
     if (pick) { // a lista do jogo já esconde as sombras fora do seu comando
-      const name = (pick.el.querySelector('.slShSwapName')?.textContent || 'sombra').trim();
       click(pick.el);
-      await waitFor(() => !teamCard(6)?.classList.contains('slShTCardEmpty'), 3000);
-      log(`Sombras: ${name} entrou na vaga 6 para treinar (×${pick.mult.toFixed(2)} contra ×${outMult.toFixed(2)}).`);
+      await waitFor(() => !teamCard(slot)?.classList.contains('slShTCardEmpty'), 3000);
+      log(`Sombras: ${nameOf(pick.el)} entrou na vaga ${slot} para treinar (×${pick.mult.toFixed(2)} contra ×${outMult.toFixed(2)}).`);
+      return;
+    }
+    // Sem sombra melhor: devolve a mesma sombra à vaga (o "Montar melhor time" desfaria a outra vaga de treino).
+    const same = outName && cards.find((el) => norm(nameOf(el)) === outName);
+    if (same) {
+      click(same);
+      await waitFor(() => !teamCard(slot)?.classList.contains('slShTCardEmpty'), 3000);
       return;
     }
     const cancel = [...document.querySelectorAll('.slShSwap button')].find((b) => visible(b) && norm(b.innerText) === 'cancelar');
     if (cancel) { click(cancel); await sleep(400); }
-    // Sem sombra melhor: o "Montar melhor time" devolve a vaga 6.
     const best = await waitFor(() => { const b = armyBestBtn(); return b && !b.disabled ? b : null; }, 2000);
     if (best) { click(best); await sleep(1200); }
   }
@@ -649,7 +727,9 @@
   const msnOpen = () => visQ('.slMsnDaily, .slMsnJourney, .slMsnCards');
   const dailyOpen = () => visQ('.drwToday');
   const mailOpen = () => visQ('.slMailClaimAll, .slMailSummary');
-  const rewardsPanelOpen = () => msnOpen() || dailyOpen() || mailOpen();
+  const passOpen = () => visQ('.bp');
+  const colOpen = () => visQ('.slCol');
+  const rewardsPanelOpen = () => msnOpen() || dailyOpen() || mailOpen() || passOpen();
   const openMissions = () => openFromGameMenu('missions', /(^|\s)cacador$/, msnOpen, ['j', 'KeyJ']);
   const openMail = () => openFromGameMenu('mail', /(^|\s)social$/, mailOpen, null);
   async function openDaily() {
@@ -663,13 +743,30 @@
     if (!(await openMissions())) { log('Não consegui abrir as Missões.'); await closePanels(); return; }
     await sleep(600);
     let n = 0;
-    // A Jornada passa para o próximo passo depois de cada resgate: repete enquanto houver.
-    for (let i = 0; i < 12; i++) {
-      const b = buttons(document).find((x) => !x.disabled && x.closest('.slMsnActions, .slMsnCard')
-        && /^resgatar\b/.test(norm(x.innerText)));
-      if (!b) break;
-      click(b); n++;
-      await sleep(jitter(1100));
+    // Abas Jornada e Objetivos diários (09/12). Na Jornada só o passo aberto mostra o Resgatar
+    // e, depois de cada resgate, o próximo passo pronto fica fechado: abre ele e repete.
+    const claimBtn = () => buttons(document).find((x) => !x.disabled && x.closest('.slMsn')
+      && /^resgatar\b/.test(norm(x.innerText))) || null;
+    const msnTab = (re) => [...document.querySelectorAll('.slMsn [role=tab]')].find((x) => re.test(norm(x.innerText))) || null;
+    for (const re of [/^jornada/, /^objetivos/]) {
+      const t = msnTab(re);
+      if (t && !t.classList.contains('slTabOn')) {
+        if (!t.querySelector('.slMsnBadge')) continue; // o contador da aba só aparece com algo para resgatar
+        click(t);
+        if (!(await waitFor(() => msnTab(re)?.classList.contains('slTabOn'), 1500))) continue;
+        await sleep(300);
+      }
+      for (let i = 0; i < 12; i++) {
+        let b = claimBtn();
+        if (!b) {
+          const head = document.querySelector('.slMsn li.slMsnStep.is-ready:not(.is-open) button.slMsnStepHead');
+          if (!head) break;
+          click(head);
+          if (!(b = await waitFor(claimBtn, 1500))) break;
+        }
+        click(b); n++;
+        await sleep(jitter(1100));
+      }
     }
     if (n) log(`Missões: resgatei ${n} recompensa(s).`);
     await closePanels();
@@ -706,6 +803,45 @@
     await closePanels();
   }
 
+  // Passe do Reino (09/12): a Honra vem da caça; na aba Trilha, "Resgatar tudo (N)" pega os prêmios liberados.
+  const openPass = () => openFromGameMenu('passe-reino', /(^|\s)eventos$/, passOpen, null);
+  async function doPass() {
+    if (!(await openPass())) { await closePanels(); return; } // passe fora da temporada: o item some do menu
+    const trilha = await waitFor(() => [...document.querySelectorAll('.bpAbas [role=tab]')].find((x) => /^trilha/.test(norm(x.innerText))), 3000);
+    if (trilha && !trilha.classList.contains('slTabOn')) { click(trilha); await sleep(400); }
+    const b = await waitFor(() => { const x = visQ('.bpBarraTrilha button'); return x && !x.disabled ? x : null; }, 2500);
+    if (b) {
+      const n = (norm(b.innerText).match(/\((\d+)\)/) || [])[1] || '?';
+      click(b);
+      await sleep(1500);
+      log(`Passe do Reino: resgatei ${n} prêmio(s).`);
+    }
+    await closePanels();
+  }
+
+  // Coleções (09/12): "Registrar todos · N" abre a lista das peças que preenchem um registro e as consome.
+  // O jogo nunca põe as vestidas (caçador e sombras) nem as travadas, e deixa de fora por padrão as
+  // Lendárias ou melhores, as encantadas, as com gema e as de presente. A extensão não mexe nessa escolha.
+  const openCollections = () => openFromGameMenu('collections', /(^|\s)cacador$/, colOpen, ['l', 'KeyL']);
+  async function doCollections() {
+    if (!(await openCollections())) { await closePanels(); return; } // Coleções fora do ar neste servidor
+    const auto = await waitFor(() => visQ('button.slColAutoBtn'), 4000); // só aparece com registro pronto
+    if (auto) {
+      click(auto);
+      const go = await waitFor(() => findButton((t, x) => /^registrar \d+$/.test(t) && !x.disabled), 6000);
+      if (go) {
+        const n = norm(go.innerText).match(/\d+/)[0];
+        click(go);
+        await sleep(1500);
+        log(`Coleções: registrei ${n} peça(s) no Arsenal.`);
+      } else {
+        const later = findButton((t) => t === 'agora nao'); // nada além das protegidas
+        if (later) { click(later); await sleep(400); }
+      }
+    }
+    await closePanels();
+  }
+
   // Expedições: aba "Expedições" do Exército. Coleta as que voltaram e manda Sombras
   // do ARMAZÉM (nunca as do time) para as vagas livres, no destino mais alto que a
   // Sombra aguenta (o jogo desliga o "Enviar Sombra" quando ela é fraca demais).
@@ -729,7 +865,7 @@
     if (!(await openArmy())) { log('Não consegui abrir o Exército.'); await closePanels(); return; }
     await sleep(400);
     if (!expSlots()) {
-      const tab = findButton((t) => /^expedicoes\b/.test(t));
+      const tab = armyTab('expedition', /^expedicoes\b/);
       if (!tab) { await closePanels(); return; } // nível baixo ou expedição desligada
       click(tab);
       await waitFor(expSlots, 3000);
@@ -745,8 +881,8 @@
       await sleep(600);
     }
 
-    // Filtro "Armazém" para nunca mandar Sombra do time.
-    const storTab = findButton((t) => /^armazem\b/.test(t));
+    // Filtro "Fora do time" (antes "Armazém") para nunca mandar Sombra do time.
+    const storTab = findButton((t) => /^(fora do time|armazem)\b/.test(t));
     if (storTab) { click(storTab); await sleep(500); }
 
     let sent = 0;
@@ -755,7 +891,7 @@
       const s = expSlots();
       if (!s || s.away >= s.total) break;
       const cand = [...document.querySelectorAll('.slShExCand')].filter(visible)
-        .find((c) => !tried.has(c.dataset.uid) && /armazem/.test(norm(c.innerText)));
+        .find((c) => !tried.has(c.dataset.uid) && /fora do time|armazem/.test(norm(c.innerText)));
       if (!cand) break;
       tried.add(cand.dataset.uid);
       click(cand);
@@ -786,9 +922,9 @@
       sent++;
       await sleep(jitter(1400));
     }
-    if (sent) log(`Expedições: mandei ${sent} Sombra(s) do Armazém.`);
+    if (sent) log(`Expedições: mandei ${sent} Sombra(s) de fora do time.`);
     // Volta o Exército para a aba "Time" (o "Montar melhor time" depende dela).
-    const teamTab = findButton((t) => /^time\b/.test(t));
+    const teamTab = armyTab('team', /^time\b/);
     if (teamTab) { click(teamTab); await sleep(300); }
     await closePanels();
   }
@@ -798,15 +934,18 @@
   // ---------------------------------------------------------------------------
   // A árvore é um SVG: cada nó é um g.slTalNode com data-senda, data-estado
   // (complete | progress | available | locked), data-fechado (escolha/ramo fechado)
-  // e o rótulo "a/b" ou "MAX". Duplo clique no nó aprende 1 nível, sem confirmação.
+  // e o rótulo "a/b" ou "MAX". Desde 30/11 o clique no nó monta um plano (section.slTalPlano):
+  // uma li.slTalPlanoLinha por talento com − "a/b" + (.slTalPasso), modo Cheio/Mínimo
+  // (button.slTalPlanoModo), Limpar e "Confirmar (N)" (button.slTalInvestir). Nada é gasto antes de confirmar.
   const PLANS = window.__lvlTalentPlans || null;
   const TREE_OF = window.__lvlTalentTree || {};
   const TAL_NAME = window.__lvlTalentName || {};
+  const TAL_COST = window.__lvlTalentCost || {};
   const CLASS_TREES = ['guerreiro', 'assassino', 'mago', 'arqueiro', 'healer'];
 
   const talTabs = () => [...document.querySelectorAll('.slTalTab')].filter(visible);
   const talOpen = () => (talTabs().length ? talTabs()[0] : null);
-  const openTalents = () => openFromGameMenu(/^talentos\b/, /(^|\s)cacador$/, talOpen, ['k', 'KeyK']);
+  const openTalents = () => openFromGameMenu('talents', /(^|\s)cacador$/, talOpen, ['k', 'KeyK']);
 
   // Pontos para gastar: o título das abas diz "N ponto(s) para gastar" (os pontos valem para todas).
   function talPoints() {
@@ -855,6 +994,63 @@
     return null;
   }
 
+  // Linha do plano do jogo para o talento (o ícone usa o mesmo sprite do nó).
+  const talLine = (id) => [...document.querySelectorAll('li.slTalPlanoLinha')].find((li) =>
+    (li.querySelector('img.slTalPlanoIco')?.getAttribute('src') || '').split('?')[0].endsWith(`/${id}.png`)) || null;
+  const talLineLevel = (li) => Number(((li && li.querySelector('.slTalPasso output')?.textContent) || '').match(/(\d+)\s*\//)?.[1] || 0);
+  const talPlanShown = () => { const s = document.querySelector('section.slTalPlano'); return s && !s.hidden ? s : null; };
+  async function talClearPlan() {
+    const b = document.querySelector('button.slTalPlanoLimpar');
+    if (talPlanShown() && b && !b.disabled) { b.click(); await waitFor(() => !talPlanShown(), 1500); }
+  }
+
+  // O jogo ignora o clique num nó depois que a árvore foi arrastada, até o próximo pointerdown: manda um antes.
+  function talTap(g) {
+    const r = g.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, view: window, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+      button: 0, buttons: 1, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+    g.dispatchEvent(new PointerEvent('pointerdown', o));
+    g.dispatchEvent(new PointerEvent('pointerup', { ...o, buttons: 0 }));
+    g.dispatchEvent(new MouseEvent('click', o));
+  }
+
+  // Sobe o talento até `target` pelo plano do jogo: clique no nó, modo Mínimo (+1 nível e só o caminho
+  // obrigatório), + até o nível do passo e Confirmar. Devolve o nível novo, 'faltam' ou null (travado/recusado,
+  // com o motivo em talWhy).
+  let talWhy = '';
+  async function talLearn(g, id, lvl, target) {
+    talTap(g);
+    let li = await waitFor(() => talLine(id), 2000);
+    const min = [...document.querySelectorAll('button.slTalPlanoModo')].find((b) => /^minimo/.test(norm(b.textContent)));
+    if (li && min && !min.disabled && min.getAttribute('aria-pressed') !== 'true') {
+      min.click();
+      await waitFor(() => min.getAttribute('aria-pressed') === 'true', 1000);
+      li = talLine(id);
+    }
+    while (li && talLineLevel(li) < target) {
+      const plus = [...li.querySelectorAll('.slTalPasso button')].pop(); // − vem antes do +
+      if (!plus || plus.disabled) break; // o jogo desliga o + quando faltam pontos
+      const before = talLineLevel(li);
+      plus.click();
+      if (!(await waitFor(() => talLineLevel(talLine(id)) > before, 1000))) break;
+      li = talLine(id);
+    }
+    const inv = document.querySelector('button.slTalInvestir');
+    if (!li || talLineLevel(li) <= lvl || !inv || inv.disabled) {
+      // Nota do jogo: "Talento: motivo", "Faltam N ponto(s)..." ou "X pede mais N ponto(s) investidos...".
+      const note = (document.querySelector('.slTalPlano .slTalMotivo')?.textContent || '').trim();
+      await talClearPlan();
+      if (/^faltam/.test(norm(note))) return 'faltam';
+      talWhy = note.replace(/^[^:]+:\s*/, '') || (li ? 'o jogo não liberou o Confirmar' : 'o jogo não abriu o plano');
+      return null;
+    }
+    inv.click();
+    // O plano só some quando o servidor aceita; recusado, ele fica na tela.
+    const ok = await waitFor(() => !talPlanShown() && talLevel(talNode(id)) > lvl, 6000, 200);
+    if (!ok) { await talClearPlan(); talWhy = 'o jogo recusou o Confirmar'; return null; }
+    return talLevel(talNode(id));
+  }
+
   function talPlanFor(cls) {
     const list = PLANS && PLANS[cls];
     if (!list || !list.length) return null;
@@ -874,38 +1070,46 @@
     if (!plan) { log('Não achei o plano de talentos da classe.'); await closePanels(); return; }
     if (cfg.talentPlanSeen !== plan.build) { cfg.talentPlanSeen = plan.build; saveCfg(); renderTalentSelect(); }
     if (points < 1) { await closePanels(); return; }
+    await talClearPlan(); // plano que ficou de outra vez (manual ou recusado)
 
     const learned = [];
+    // Passos que o jogo não deixa aprender, agrupados pelo motivo (pré-requisito, ramo, escolha, nível...).
+    const blocked = new Map();
+    const block = (name, why) => { const l = blocked.get(why) || []; if (!l.includes(name)) l.push(name); blocked.set(why, l); };
     let stop = '';
     for (const step of plan.passos) {
       if (points < 1) break;
       const [id, lvlStr] = step.split(':');
       const target = Number(lvlStr);
-      let g = await talFind(id);
+      const g = await talFind(id);
       if (!g) continue;
-      let lvl = talLevel(g);
-      while (lvl < target && points > 0) {
-        if (g.hasAttribute('data-fechado') || g.getAttribute('data-estado') === 'locked') break; // fechado: pula
-        g.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-        const ok = await waitFor(() => {
-          const ng = talNode(id);
-          return ng && talLevel(ng) > lvl ? ng : null;
-        }, 3000, 200);
-        if (!ok) { stop = `faltam pontos para ${TAL_NAME[id] || id}`; break; }
-        g = ok;
-        lvl = talLevel(g);
-        learned.push(id);
-        await sleep(jitter(350));
-        points = talPoints();
-      }
-      if (stop) break;
+      const lvl = talLevel(g);
+      if (lvl >= target) continue;
+      const name = TAL_NAME[id] || id;
+      const shut = g.getAttribute('data-fechado'); // choice | branch: só "Trocar caminhos" reabre
+      if (shut) { block(name, shut === 'choice' ? 'escolhi outro talento do grupo' : 'caminho fora dos escolhidos'); continue; }
+      if (g.getAttribute('data-estado') === 'locked') { block(name, 'trancado na árvore (pré-requisito, nível ou talento vizinho)'); continue; }
+      // Sem pontos para o custo deste nível: guarda os pontos para ele (a ordem do plano importa,
+      // ex.: Estilhaçar antes da Fundação), em vez de gastar em outro passo.
+      const cost = TAL_COST[id] || 1;
+      if (points < cost) { stop = `faltam pontos para ${name} (custa ${cost}, tenho ${points})`; break; }
+      const got = await talLearn(g, id, lvl, target);
+      if (got === 'faltam') { stop = `faltam pontos para ${name}`; break; }
+      // Com pontos suficientes e mesmo assim não subiu: passo travado, segue para o próximo.
+      if (!got) { block(name, talWhy); continue; }
+      for (let i = lvl; i < Math.min(got, target); i++) learned.push(id);
+      await sleep(jitter(350));
+      points = talPoints();
     }
     if (learned.length) {
       const counts = {};
       for (const id of learned) counts[id] = (counts[id] || 0) + 1;
       log(`Talentos (${plan.build}): ${Object.entries(counts).map(([k, v]) => `${TAL_NAME[k] || k} +${v}`).join(', ')}.`);
-    } else if (stop && points >= 1) {
-      log(`Talentos: ${stop}`);
+    }
+    if (stop && points >= 1) log(`Talentos: ${stop}.`);
+    else if (blocked.size && points >= 1) {
+      const why = [...blocked].map(([w, l]) => `${w.replace(/\.$/, '')}: ${l.slice(0, 5).join(', ')}${l.length > 5 ? ` e mais ${l.length - 5}` : ''}`);
+      log(`Talentos: sobraram ${points} ponto(s); travados no jogo — ${why.join('; ')}.`);
     }
     await sleep(500);
     await closePanels();
@@ -925,20 +1129,60 @@
     // a caçada do grupo: o jogo mostra "Ir para a caçada do grupo" quando você está fora dela.
     if (party.length && partyLeaderIsOther()) {
       const go = [...document.querySelectorAll('button.slPdmGo')].find(visible);
-      if (go) { await clickConfirm(go); log('Party: voltei para a caçada do grupo.'); }
+      // Num chefe de chave a conta também fica "fora" da caçada do grupo: só volta quando a luta acabar.
+      if (go && !(inDungeon && (await dungeonLive()))) {
+        inDungeon = false;
+        await clickConfirm(go);
+        log('Party: voltei para a caçada do grupo.');
+      }
       return;
     }
 
     // Abre as Caçadas na aba "Caçadas" e espera a trilha (ou o "Recomendada") aparecer.
-    const openList = async () => {
-      if (!(await openHunts())) return false;
-      await sleep(500);
-      const tab = findButton((t) => t === 'cacadas'); // se abriu em Masmorras, Fenda...
-      if (tab) { click(tab); await sleep(400); }
+    // O painel reabre na aba de dificuldade da caçada atual: volta para a escolhida (dif).
+    let dif = null;
+    let tabName = 'cacadas';
+    // Vai para a aba (Caçadas ou Fenda); false se ela não existe ou ainda está "Em breve".
+    const goTab = async (name) => {
+      const tab = findButton((t) => t === name);
+      if (!tab) return false;
+      tabName = name;
+      click(tab);
+      await sleep(400);
       await waitFor(() => huntAreaNodes().length || huntRecBtn(), 2500);
       await showTrail();
       return true;
     };
+    const openList = async () => {
+      if (!(await openHunts())) return false;
+      await sleep(500);
+      if (!(await goTab(tabName))) await goTab('cacadas'); // se abriu em Masmorras, Fenda...
+      if (dif) await selectDif(dif);
+      return true;
+    };
+
+    // Numa masmorra ou chefe de chave nenhuma área é a "atual" e o quadro "Caçando agora" some:
+    // aí não troca de área (nem o Codex), para não tirar o grupo da corrida da auto-masmorra.
+    if (inHunt()) {
+      if (!(await openList())) { log('Não consegui abrir as Caçadas.'); await closePanels(); return; }
+      const wasIn = inDungeon;
+      // "Caçando agora" só aparece na aba da caçada atual: Caçadas ou Fenda.
+      let live = await waitFor(() => visQ('.slAtlasLive'), 2000);
+      if (!live && (await goTab(RIFT_TAB))) live = await waitFor(() => visQ('.slAtlasLive'), 2000);
+      inDungeon = !live;
+      if (inDungeon) {
+        if (!wasIn) log('Caçada: estou numa masmorra ou chefe de chave; não troco de área até sair.');
+        await closePanels();
+        return;
+      }
+    } else inDungeon = false;
+
+    // Modo Codex: enquanto houver pontos de talento pendentes em mapas antigos, ele escolhe a área.
+    if (cfg.autoCodex && !(cfg.deathGuard && Date.now() < (cfg.huntPauseUntil || 0))) {
+      const cap = Math.min(own0 || ownLevel() || 0, ...party);
+      if (cap > 0 && (await doCodex(cap))) return;
+    }
+
     if (!(await openList())) { log('Não consegui abrir as Caçadas.'); await closePanels(); return; }
 
     // Trava de morte ativa: usa a trilha com o limite 5 níveis abaixo (uma área a menos).
@@ -961,6 +1205,8 @@
 
     if (!party.length && !guardOn) {
       // Sozinho: segue a "Recomendada" do jogo (ou a área logo abaixo, se ela render mais EXP/h).
+      // Ela fica numa aba só: Caçadas ou, no Nv 351+, a Fenda.
+      for (const t of ['cacadas', RIFT_TAB]) if (!huntRecBtn()) await goTab(t);
       const nodes = huntAreaNodes(); // lê antes de clicar: na grade a ficha toma o lugar da trilha
       const rec = huntRecBtn();
       if (!rec) { log('Botão "Recomendada" não apareceu.'); await closePanels(); return; }
@@ -983,6 +1229,9 @@
     const own = own0 || ownLevel();
     const cap = Math.min(own || Infinity, ...party) - (guardOn ? 5 : 0);
     if (!Number.isFinite(cap)) { log('Não consegui ler o meu nível nas Caçadas.'); await closePanels(); return; }
+    // Fenda primeiro (Nv 351+); sem área dela aberta até o limite da party, volta para as Caçadas.
+    if (await goTab(RIFT_TAB)) dif = await pickDifficulty(cap);
+    if (!dif) { await goTab('cacadas'); dif = await pickDifficulty(cap); }
     const nodes = huntAreaNodes();
     const live = nodes.find((n) => n.state === 'live');
     const wanted = nodes.filter((n) => n.start <= cap && n.state !== 'locked').sort((a, b) => b.start - a.start);
@@ -1006,6 +1255,124 @@
     }
     log(`Nenhuma área até o Nv ${cap}${guardOn ? ' (trava de morte)' : ' (menor da party)'} está aberta para mim.`);
     await closePanels();
+  }
+
+  // Modo Codex. Os pontos de talento só vêm dos marcos de abate do Codex, e o Eco do Codex está
+  // desligado no jogo (a tabela da wiki mostra "não" para todos os tipos): as entradas antigas só
+  // andam com abates diretos. O modo volta aos mapas antigos pelo "Ir caçar" do Codex e fica em cada
+  // entrada até pegar os pontos dela. Depois a caçada normal volta para a área de sempre.
+  const CODEX_PTS = { normal: 2, raro: 1, chefeDaFaixa: 2 }; // marcos com ponto: 20/200, 1.º abate, 1/3
+  const CODEX_KIND = { normal: 'espécie', raro: 'variante rara', chefeDaFaixa: 'chefe de faixa' };
+  const CODEX_STALL_MS = 60 * 60000; // sem marco novo em 1 h (rara/chefe que não aparece): pula por 24 h
+  const CODEX_IDLE_MS = 6 * 3600000;
+  const codexOpen = () => visQ('.slCdxBody');
+  const openCodex = () => openFromGameMenu('codex', /(^|\s)aventura$/, codexOpen, null);
+
+  // Entradas de monstro da lista: button.slCdxItem (data-id, data-kind), "Área 5 · 3/5" no <small>.
+  function codexEntries() {
+    return [...document.querySelectorAll('button.slCdxItem[data-kind]')].map((el, order) => {
+      const m = norm(el.querySelector('small')?.textContent).match(/(?:area|nv) (\d+)\D+(\d+)\/\d+/);
+      if (!m) return null;
+      const done = Number(m[2]);
+      return { id: el.dataset.id, kind: el.dataset.kind, name: (el.querySelector('b')?.textContent || '').trim(),
+        area: Number(m[1]), done, order, missing: Math.max(0, (CODEX_PTS[el.dataset.kind] || 0) - done) };
+    }).filter(Boolean);
+  }
+
+  // "Ir caçar" da entrada: entra na rota de caçada aberta (a recomendada antes das outras).
+  // Devolve {state: 'live' (já caço ali) | 'went' | 'none' (sem rota de caçada aberta), where}.
+  async function codexGo(e) {
+    if (!codexOpen() && !(await openCodex())) return { state: 'none' };
+    const item = document.querySelector(`button.slCdxItem[data-id="${CSS.escape(e.id)}"]`);
+    if (!item) return { state: 'none' };
+    item.click(); // na grade estreita a lista some quando o detalhe abre: o clique vale mesmo escondido
+    const go = await waitFor(() => (norm(visQ('.slCdxDetName')?.textContent) === norm(e.name) ? visQ('button.slCdxGoBtn') : null), 3000);
+    if (!go) return { state: 'none' };
+    click(go);
+    const pop = await waitFor(() => {
+      const p = visQ('.slCdxPopRoutes');
+      return p && !p.querySelector('.slCdxRouteLoading') && p.querySelector('.slCdxRoute, .slCdxRouteEmpty') ? p : null;
+    }, 6000);
+    if (!pop) return { state: 'none' };
+    const routes = [...pop.querySelectorAll('.slCdxRoute')];
+    const close = async () => {
+      const x = pop.querySelector('.slCdxPopClose');
+      if (x) click(x); else pressKey('Escape', 'Escape');
+      await sleep(400);
+    };
+    if (routes.some((r) => r.dataset.state === 'live')) { await close(); return { state: 'live' }; }
+    const open = routes.filter((r) => r.dataset.state !== 'locked')
+      .map((r) => ({ r, b: r.querySelector('button.slCdxRouteGo') }))
+      .filter(({ b }) => b && !b.disabled && norm(b.textContent) === 'cacar'); // "Abrir" = masmorra/chave: fica de fora
+    const pick = open.find(({ r }) => r.dataset.rec) || open[0];
+    if (!pick) { await close(); return { state: 'none' }; }
+    const where = [pick.r.querySelector('.slCdxRouteName'), pick.r.querySelector('.slCdxRouteMeta')]
+      .map((el) => (el ? el.textContent.trim() : '')).filter(Boolean).join(' · ');
+    await clickConfirm(pick.b);
+    return { state: 'went', where };
+  }
+
+  // Devolve true quando o Codex escolheu a área (aí a rotina normal de área fica de fora nesta rodada).
+  async function doCodex(cap) {
+    const now = Date.now();
+    if (now < (cfg.codexIdleUntil || 0)) return false;
+    if (!(await openCodex())) { log('Codex: não consegui abrir o painel.'); return false; }
+    const tab = visQ('.slCdxTab[data-cat="monsters"]');
+    if (tab && !tab.classList.contains('slCdxTabOn')) { click(tab); await sleep(500); }
+    // Sem busca nem filtro de status, a lista traz todas as entradas.
+    const search = document.querySelector('input.slCdxSearch');
+    if (search && search.value) { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); }
+    const all = [...document.querySelectorAll('.slCdxStatus button')].find((b) => /^todos\b/.test(norm(b.textContent)));
+    if (all) click(all);
+    await waitFor(() => document.querySelector('button.slCdxItem[data-kind]'), 4000);
+    await sleep(400);
+
+    const skip = cfg.codexSkip || {};
+    for (const id of Object.keys(skip)) if (skip[id] < now) delete skip[id];
+    const entries = codexEntries();
+    let t = cfg.codexTarget;
+    if (t) {
+      const cur = entries.find((e) => e.id === t.id);
+      if (!cur || !cur.missing) { log(`Codex: ${t.name} pronto, pontos de talento pegos.`); t = null; }
+      else if (cur.done > t.done) { t.done = cur.done; t.since = now; }
+      else if (now - t.since > CODEX_STALL_MS) {
+        skip[t.id] = now + 24 * 3600000;
+        log(`Codex: ${t.name} sem marco novo em 1 h; pulo por 24 h.`);
+        t = null;
+      }
+    }
+    const list = entries.filter((e) => e.missing && e.area <= cap && !skip[e.id])
+      .sort((a, b) => (t ? (b.id === t.id) - (a.id === t.id) : 0) || a.area - b.area || a.order - b.order);
+    let chosen = null;
+    let res = null;
+    for (const e of list.slice(0, 6)) {
+      res = await codexGo(e);
+      if (res.state !== 'none') { chosen = e; break; }
+      skip[e.id] = now + CODEX_IDLE_MS; // rota fechada (dificuldade, rank, evento): tenta de novo depois
+    }
+    cfg.codexSkip = skip;
+    if (!chosen) {
+      cfg.codexTarget = null;
+      if (!list.length) {
+        cfg.codexIdleUntil = now + CODEX_IDLE_MS;
+        log(`Codex: nenhum ponto de talento pendente até o Nv ${cap} (que eu consiga caçar). Volto para a caçada normal.`);
+      }
+      saveCfg();
+      await closePanels();
+      return false;
+    }
+    if (!t || t.id !== chosen.id) {
+      t = { id: chosen.id, name: chosen.name, done: chosen.done, since: now };
+      const pts = list.reduce((s, e) => s + e.missing, 0);
+      log(`Codex: ${res.state === 'live' ? 'já estou caçando' : 'fui caçar'} ${chosen.name} (${CODEX_KIND[chosen.kind]}, área ${chosen.area}, `
+        + `falta${chosen.missing > 1 ? 'm' : ''} ${chosen.missing} ponto${chosen.missing > 1 ? 's' : ''})${res.where ? ` em ${res.where}` : ''}. `
+        + `Pendentes até o Nv ${cap}: ${list.length} entradas, ${pts} pontos.`);
+    }
+    cfg.codexTarget = t;
+    saveCfg();
+    await sleep(800);
+    await closePanels();
+    return true;
   }
 
   // EXP/h: mede a área R (a Recomendada ou, em party, a melhor que abre para todos) e a logo
@@ -1108,6 +1475,8 @@
   function logStats() {
     const r = huntRate(), kph = huntStat('abates/h'), gph = huntStat('ouro/h');
     if (!r || kph == null || r.secs < 600) return false;
+    cfg.lastKph = kph; // a Loja usa para a meta de essência
+    saveCfg();
     log(`Caçada: ${fmtCompact(r.xph)} EXP/h · ${fmtCompact(kph)} abates/h${gph != null ? ` · ${fmtCompact(gph)} ouro/h` : ''}`
       + ` (essência para ${cfg.shopEveryHours} h: ~${fmtCompact(kph * cfg.shopEveryHours)}).`);
     return true;
@@ -1156,6 +1525,134 @@
         return m ? { el: b, start: Number(m[1]), end: Number(m[2]), state: b.dataset.state || '', rec: !!b.querySelector('.slAtlasStar') } : null;
       })
       .filter(Boolean);
+  }
+
+  // Abas de dificuldade da trilha (Normal, Difícil, Pesadelo, Infernal, Monarca): button.slAtlasRank[data-dif],
+  // trancada pelo nível com .slAtlasRankLocked. Cada aba continua a régua (Normal 1-70, Difícil 71-140, Pesadelo
+  // 141-210...) e a trilha só mostra as áreas da aba escolhida. O painel abre na aba da caçada atual: sem isto
+  // a party ficava presa no topo do Normal.
+  const difTabs = () => [...document.querySelectorAll('button.slAtlasRank')].filter(visible);
+  async function selectDif(dif) {
+    await showTrail(); // na grade a ficha da área esconde as abas
+    const t = difTabs().find((b) => b.dataset.dif === dif);
+    if (!t) return false;
+    if (t.classList.contains('slAtlasRankOn')) return true;
+    click(t);
+    if (!(await waitFor(() => difTabs().some((b) => b.dataset.dif === dif && b.classList.contains('slAtlasRankOn')), 2500))) return false;
+    await sleep(300);
+    return true;
+  }
+  // A aba mais alta liberada para o meu nível que tem área aberta até o limite (null = trilha sem abas).
+  async function pickDifficulty(cap) {
+    const difs = difTabs().filter((b) => !b.classList.contains('slAtlasRankLocked')).map((b) => b.dataset.dif).reverse();
+    for (const d of difs) {
+      if ((await selectDif(d)) && huntAreaNodes().some((n) => n.start <= cap && n.state !== 'locked')) return d;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Masmorras (aba das Caçadas). Cada masmorra em grupo ou chefe de chave (solo) é um button.slDgNode
+  // com o nível de entrada em .slAtlasNodeLv ("Nv 191"), data-state = live / available / locked e as
+  // chaves da mochila em .slDgKeyMarkOn. Filtros .slDgKindBtn: Todos, Chefes, Em grupo.
+  // ---------------------------------------------------------------------------
+  const dgKinds = () => [...document.querySelectorAll('.slDgKinds:not(.slDgKeysToggle) .slDgKindBtn')].filter(visible);
+  const dgNodes = () => [...document.querySelectorAll('button.slDgNode')].filter(visible).map((el) => {
+    const k = el.querySelector('.slDgKeyMarkOn');
+    return { el, name: el.getAttribute('aria-label') || '', state: el.dataset.state || '',
+      lv: num((el.querySelector('.slAtlasNodeLv') || {}).textContent), keys: k ? num(k.textContent) : 0 };
+  });
+  // Lista à vista: na grade a ficha de uma masmorra toma o lugar dela (o ✕ "Voltar" traz de volta).
+  async function dgList() {
+    if (dgKinds().length) return true;
+    const back = visQ('button.slAtlasClose');
+    if (back) click(back);
+    return !!(await waitFor(() => dgKinds().length, 2500));
+  }
+  async function openDungeons() {
+    if (!(await openHunts())) return false;
+    const tab = findButton((t) => /^masmorras\b/.test(t) && !/dimensiona|soberano/.test(t));
+    if (tab) { click(tab); await sleep(500); }
+    if (!(await dgList())) return false;
+    const keysView = visQ('.slDgKeysBtn.slDgKindBtnOn'); // a lista "Chaves" esconde o mapa
+    if (keysView) { click(keysView); await sleep(400); }
+    return true;
+  }
+  async function dgFilter(i) { // 0 = Todos, 1 = Chefes, 2 = Em grupo
+    if (!(await dgList())) return false;
+    const b = dgKinds()[i];
+    if (b && !b.classList.contains('slDgKindBtnOn')) { click(b); await sleep(400); }
+    return !!b;
+  }
+  // Numa masmorra ou chefe de chave agora?
+  async function dungeonLive() {
+    const live = (await openDungeons()) && (await dgFilter(0)) && dgNodes().some((n) => n.state === 'live');
+    await closePanels();
+    return live;
+  }
+
+  // Entra na masmorra (em grupo) ou no chefe de chave liberado de nível mais alto que tenha chave na
+  // mochila. Em party só o líder leva o grupo; os outros membros só fazem chefes de chave. A Auto-masmorra
+  // e as "Lutas seguidas" no máximo fazem o jogo repetir até as chaves acabarem (ou perder).
+  async function doDungeon() {
+    const member = partyLevels().length > 0 && partyLeaderIsOther(); // antes de abrir: na grade o painel cobre a party
+    if (!(await openDungeons())) { log('Masmorras: não consegui abrir a aba.'); await closePanels(); return; }
+    await dgFilter(0);
+    const nodes = dgNodes();
+    if (nodes.some((n) => n.state === 'live')) { inDungeon = true; await closePanels(); return; }
+    inDungeon = false;
+    const now = Date.now();
+    cfg.dgCool = cfg.dgCool || {};
+    // A repetição só para antes das chaves acabarem se a corrida não for limpa (ou alguém sair).
+    const last = cfg.dgLast && nodes.find((n) => n.name === cfg.dgLast);
+    if (last && last.keys > 0) {
+      cfg.dgCool[last.name] = now + 6 * 3600000;
+      log(`Masmorras: ${last.name} parou com ${last.keys} chave(s) sobrando (derrota?); tento de novo em 6 h.`);
+    }
+    cfg.dgLast = '';
+    saveCfg();
+    for (const kind of member ? [1] : [2, 1]) {
+      if (!(await dgFilter(kind))) continue;
+      const names = dgNodes().filter((x) => x.state === 'available' && x.keys > 0 && !(cfg.dgCool[x.name] > now))
+        .sort((a, b) => b.lv - a.lv).map((x) => x.name);
+      for (const name of names) { // se a mais alta não der (Chave Universal, erro), tenta a próxima
+        if (!(await dgFilter(kind))) break;
+        const n = dgNodes().find((x) => x.name === name);
+        if (n && (await enterDungeon(n, kind === 1))) return;
+      }
+    }
+    await closePanels();
+  }
+
+  async function enterDungeon(n, boss) {
+    click(n.el);
+    const enter = await waitFor(() => visQ('.slAtlasCta .slAtlasEnter'), 2500);
+    if (!enter) return false;
+    if (boss) {
+      const max = visQ('.slAtlasCta .slNumMax'); // "Lutas seguidas": todas as chaves
+      if (max) { click(max); await sleep(200); }
+    } else {
+      const auto = document.querySelector('.slAtlasCta .slDgSwitch input[type="checkbox"]');
+      if (auto && !auto.checked) { auto.click(); await sleep(200); }
+    }
+    const before = new Set(buttons());
+    click(enter); // líder: "Entrar com o grupo"; sem party: "Entrar sozinho"; chefe: "Entrar na masmorra"
+    // Entrou: o jogo fecha o painel. Chave Universal: ele pergunta antes, e essas a extensão não gasta.
+    const cancel = () => buttons().find((b) => !before.has(b) && norm(b.innerText) === 'cancelar');
+    const r = await waitFor(() => cancel() || (!visQ('.slAtlasCta .slAtlasEnter') && 'in'), 5000);
+    if (r !== 'in') {
+      if (r) click(r);
+      cfg.dgCool[n.name] = Date.now() + (r ? 24 : 1) * 3600000;
+      saveCfg();
+      log(r ? `Masmorras: ${n.name} gastaria Chave Universal; pulei por 24 h.` : `Masmorras: não consegui entrar em ${n.name}; tento de novo em 1 h.`);
+      return false;
+    }
+    inDungeon = true;
+    cfg.dgLast = n.name;
+    saveCfg();
+    log(`Masmorras: entrei em ${n.name} (Nv ${n.lv}, ${n.keys} chave(s), ${boss ? 'lutas seguidas até acabar' : 'Auto-masmorra'}).`);
+    await closePanels();
+    return true;
   }
 
   // Estado da área selecionada no detalhe das Caçadas.
@@ -1231,7 +1728,13 @@
     const o = { key: 'e', code: 'KeyE', bubbles: true, cancelable: true };
     window.dispatchEvent(new KeyboardEvent('keydown', o));
     window.dispatchEvent(new KeyboardEvent('keyup', o));
-    return !!(await waitFor(shopOpen, 1300));
+    return !!(await waitFor(shopOpen, 2000)); // a cidade com lag demora a abrir a loja
+  }
+  // Fecha a janela do jogo (.slWin) que contém o elemento pelo ✕ dela; o Escape só fecha a da frente.
+  function closeWin(el) {
+    const x = el && el.closest('.slWin')?.querySelector('.slWinClose');
+    if (x) click(x); else if (el) pressKey('Escape', 'Escape');
+    return !!el;
   }
   const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
   function shopGold() {
@@ -1247,32 +1750,167 @@
   const ownedOf = (c) => num((c.querySelector('.slShopOwned') || {}).innerText);
   const priceOf = (c) => num(((c.querySelector('.slShopPrice') || {}).innerText || '').split(/cada/i)[0]);
 
-  async function buyItem(name, target) {
-    let bought = 0;
-    for (let i = 0; i < 40; i++) {
-      const card = shopCard(name);
-      if (!card) { if (!i) log(`Loja: não achei "${name}".`); break; }
-      const have = ownedOf(card), price = priceOf(card);
-      const need = target - have;
-      if (need <= 0 || !price) break;
-      const afford = Math.floor((shopGold() - cfg.shopGoldReserve) / price);
-      const qty = [50, 10, 1].find((q) => q <= need && q <= afford);
-      if (!qty) { if (afford < 1) log(`Loja: ouro no limite da reserva (${cfg.shopGoldReserve}); parei em ${name}.`); break; }
-      const chip = [...card.querySelectorAll('.slShopQuick button')].find((b) => num(b.innerText) === qty);
-      if (!chip) break;
-      click(chip);
-      await sleep(250);
-      const before = new Set(buttons());
-      click(card.querySelector('.slShopBuy'));
-      const ok = await waitFor(() => buttons().find((b) => !before.has(b) && /^(adquirir|comprar)\b/.test(norm(b.innerText))), 3000);
-      if (!ok) break;
-      click(ok);
-      const got = await waitFor(() => { const c = shopCard(name); return c && ownedOf(c) > have; }, 5000);
-      if (!got) break;
-      bought += qty;
-      await sleep(300);
+  // Compra o que falta para a meta numa compra só: digita a quantidade no campo do card
+  // (input.slNumInput), que o jogo limita ao estoque máximo (poções 10.000, Revivers 999) e ao ouro.
+  async function buyItem(name, target, reserve = cfg.shopGoldReserve) {
+    const card = shopCard(name);
+    if (!card) { log(`Loja: não achei "${name}".`); return 0; }
+    const have = ownedOf(card), price = priceOf(card);
+    const need = target - have;
+    if (need <= 0 || !price) return 0;
+    const afford = Math.floor((shopGold() - reserve) / price);
+    if (afford < 1) { log(`Loja: ouro no limite da reserva (${reserve}); parei em ${name}.`); return 0; }
+    const input = card.querySelector('input.slNumInput');
+    const buy = card.querySelector('.slShopBuy');
+    if (!input || !buy) { log(`Loja: o card de "${name}" mudou; não comprei.`); return 0; }
+    input.value = String(Math.min(need, afford));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(300);
+    if (!(Number(input.value) > 0) || buy.disabled) return 0;
+    const before = new Set(buttons());
+    click(buy);
+    const ok = await waitFor(() => buttons().find((b) => !before.has(b) && /^(adquirir|comprar)\b/.test(norm(b.innerText))), 3000);
+    if (!ok) return 0;
+    click(ok);
+    const got = await waitFor(() => { const c = shopCard(name); return c && ownedOf(c) > have ? c : null; }, 5000);
+    return got ? ownedOf(got) - have : 0;
+  }
+
+  // Maior tamanho já liberado no nível (o card trancado ganha .slShopOff): Grande a partir do 20, Média do 10.
+  const SHOP_SIZES = [
+    [['Poção Grande', 'Poção Média', 'Poção Pequena'], 'shopHp'],
+    [['Poção de Mana Grande', 'Poção de Mana Média', 'Poção de Mana Pequena'], 'shopMp'],
+    [['Reviver Grande', 'Reviver Médio', 'Reviver Pequeno'], 'shopRevive'],
+  ];
+  const ESSENCE_MAX = 9999; // limite da pilha
+  // Meta de essência: o mínimo do painel ou os abates/h medidos × horas até a próxima ida (+20%).
+  const essenceTarget = (min, kph, hours) => Math.min(ESSENCE_MAX, Math.max(min, Math.ceil((kph || 0) * hours * 1.2)));
+  console.assert(essenceTarget(1000, 800, 6) === 5760 && essenceTarget(1000, 5000, 6) === ESSENCE_MAX
+    && essenceTarget(1000, 0, 6) === 1000, '[leveling-idle-auto] meta de essência quebrou');
+
+  // Vende ao Brok as peças Comum e Incomum que sobram na mochila (tela "Vender itens").
+  // O jogo já esconde as vestidas, as das sombras, gemas, essências e pedras; as trancadas não marcam.
+  const SELL_RARITIES = ['comum', 'incomum'];
+  const SELL_CATEGORIES = ['armas', 'armadura', 'acessorios']; // nunca "Materiais" nem "Materiais de Imbuimento"
+
+  // Quais Raras vender. dups: de cada nome fica só a de maior nível (uma trancada ou encantada conta como a que
+  // fica). max: depois disso, vende as de menor nível até sobrarem max. Nunca vende trancada nem encantada.
+  function rareToSell(rows, dups, max) {
+    const keep = new Set();
+    const byName = new Map();
+    for (const r of rows) byName.set(r.name, [...(byName.get(r.name) || []), r]);
+    for (const list of byName.values()) {
+      const best = list.find((r) => r.fixed) || list.reduce((a, b) => (b.lv > a.lv ? b : a));
+      for (const r of list) if (!dups || r === best || r.fixed) keep.add(r);
     }
-    return bought;
+    const kept = rows.filter((r) => keep.has(r)).sort((a, b) => (b.fixed - a.fixed) || b.lv - a.lv);
+    for (const r of kept.slice(max)) if (!r.fixed) keep.delete(r);
+    return rows.filter((r) => !keep.has(r));
+  }
+  console.assert((() => {
+    const R = (name, lv, fixed = false) => ({ name, lv, fixed });
+    const rows = [R('a', 60), R('a', 50), R('a', 40, true), R('b', 70), R('b', 70), R('c', 10)];
+    const s = (d, m) => rareToSell(rows, d, m).map((r) => r.name + r.lv).join();
+    return s(true, Infinity) === 'a60,a50,b70' && s(true, 2) === 'a60,a50,b70,c10' && s(false, 4) === 'a50,c10' && s(false, Infinity) === '';
+  })(), '[leveling-idle-auto] escolha das Raras para vender quebrou');
+
+  // Linha da tela de venda: nome em .slSellName b (com " +N" se encantada), "Raro · Arma · Nv 120" no small.
+  function parseSellRow(el) {
+    const txt = (el.querySelector('.slSellName b')?.textContent || '').trim();
+    const lv = norm(el.querySelector('.slSellName small')?.textContent).match(/\bnv (\d+)/);
+    return { name: norm(txt.replace(/\s\+\d+$/, '')), lv: lv ? Number(lv[1]) : 0,
+      fixed: /\s\+\d+$/.test(txt) || el.classList.contains('locked') };
+  }
+
+  async function sellJunk() {
+    const openBtn = visQ('.slShopSell');
+    if (!openBtn) return;
+    click(openBtn);
+    const back = async () => { const b = visQ('.slSellBack'); if (b) { click(b); await waitFor(shopOpen, 4000); } };
+    if (!(await waitFor(() => (visQ('.slSellListInfo')?.textContent || '').trim(), 10000))) {
+      log('Loja: a lista de venda não carregou.');
+      await back();
+      return;
+    }
+    const chips = (g) => [...([...(visQ('.slSellFilters')?.querySelectorAll('.slChips') || [])][g]?.querySelectorAll('button.slChip') || [])];
+    const label = (b) => norm(b.firstChild?.textContent);
+    const on = (g) => chips(g).filter((b) => b.classList.contains('slChipOn')).map(label);
+    if (cfg.shopSellJunk) {
+      for (const r of SELL_RARITIES) {
+        const b = chips(1).find((x) => label(x) === r);
+        if (b && !b.classList.contains('slChipOn')) { click(b); await sleep(300); }
+      }
+      // Sem raridade marcada o filtro mostra TODAS: só marca com Comum/Incomum ligados e nada além.
+      const safe = (cat) => on(0).join() === cat && on(1).length > 0 && on(1).every((r) => SELL_RARITIES.includes(r));
+      for (const cat of SELL_CATEGORIES) {
+        const b = chips(0).find((x) => label(x) === cat);
+        if (!b) continue; // nada dessa categoria na mochila
+        click(b);
+        await sleep(400);
+        if (!safe(cat)) continue;
+        const mark = buttons(visQ('.slSellBar') || document).find((x) => /^marcar todos/.test(norm(x.innerText)));
+        if (mark && !mark.disabled) { click(mark); await sleep(300); }
+      }
+    }
+    // Raras: a lista tem 40 por página. Lê todas as páginas das 3 categorias, decide e volta marcando
+    // (a seleção do jogo vale para todos os filtros e páginas, então a venda continua uma só).
+    let rares = 0;
+    if (cfg.shopSellRareDups || cfg.shopRareCap) {
+      for (const b of chips(1)) {
+        if (b.classList.contains('slChipOn') !== (label(b) === 'raro')) { click(b); await sleep(300); }
+      }
+      const pag = () => [...(visQ('.slSellPager')?.querySelectorAll('button.slPagBtn') || [])]; // « ‹ › »
+      const pagLabel = () => visQ('.slSellPager .slPagLabel')?.textContent || '';
+      const eachPage = async (cat, fn) => {
+        const b = chips(0).find((x) => label(x) === cat);
+        if (!b) return; // nada dessa categoria na mochila
+        if (!b.classList.contains('slChipOn')) { click(b); await sleep(400); }
+        if (on(0).join() !== cat || on(1).join() !== 'raro') return;
+        if (pag()[0] && !pag()[0].disabled) { click(pag()[0]); await sleep(400); }
+        for (let page = 1; page <= 40; page++) {
+          const els = [...document.querySelectorAll('.slSellList .slSellRow')].filter(visible);
+          fn(page, els);
+          const next = pag()[2];
+          const before = pagLabel();
+          if (!next || next.disabled) return;
+          click(next);
+          if (!(await waitFor(() => pagLabel() !== before, 2500))) return;
+          await sleep(200);
+        }
+      };
+      const rows = [];
+      for (const cat of SELL_CATEGORIES) {
+        await eachPage(cat, (page, els) => els.forEach((el, i) => rows.push({ cat, page, i, ...parseSellRow(el) })));
+      }
+      const sell = rareToSell(rows, cfg.shopSellRareDups, cfg.shopRareCap ? Math.max(1, cfg.shopRareMax) : Infinity);
+      for (const cat of SELL_CATEGORIES) {
+        const mine = sell.filter((r) => r.cat === cat);
+        if (mine.length) await eachPage(cat, (page, els) => { for (const r of mine) if (r.page === page && els[r.i]) { click(els[r.i]); rares++; } });
+      }
+    }
+    const go = visQ('.slSellGo');
+    if (go && !go.disabled) {
+      const count = num((visQ('.slSellSumCount')?.textContent || '').split('·')[0]);
+      const gold = num(visQ('.slSellSumGold')?.textContent);
+      const before = new Set(buttons());
+      click(go);
+      const dlg = await waitFor(() => visQ('.slSellConfirm'), 3000);
+      const pick = (re) => buttons().find((x) => !before.has(x) && visible(x) && re.test(norm(x.innerText)));
+      if (dlg && !dlg.querySelector('.slSellConfirmRare')) { // aviso de Épica ou melhor: não vende
+        const ok = await waitFor(() => pick(/^vender$/), 2000);
+        if (ok) {
+          click(ok);
+          log(`Loja: vendi ${count} peça(s)${rares ? ` (${rares} Rara${rares > 1 ? 's' : ''})` : ''} por ${gold.toLocaleString('pt-BR')} de ouro.`);
+          await sleep(1500);
+        }
+      } else if (dlg) {
+        const cancel = pick(/^cancelar$/);
+        if (cancel) click(cancel);
+        log('Loja: a venda incluía peça Épica ou melhor; cancelei.');
+        await sleep(400);
+      }
+    }
+    await back();
   }
 
   async function doShop() {
@@ -1287,7 +1925,7 @@
       if (!ok) { log('Loja: não consegui sair da caçada.'); return; }
       click(ok);
       if (!(await waitFor(() => !inHunt(), 8000))) { log('Loja: a caçada não fechou.'); return; }
-      await sleep(3000); // cena da cidade carregando
+      await sleep(5000); // cena da cidade carregando (com lag, andar antes disso erra o caminho)
     }
     // Rota a partir do ponto de chegada: ~2,1 s para baixo e ~1,5 s para a esquerda.
     await walk('ArrowDown', 2100);
@@ -1296,36 +1934,96 @@
     const search = [['ArrowLeft', 300], ['ArrowRight', 600], ['ArrowLeft', 300], ['ArrowUp', 300], ['ArrowDown', 600],
       ['ArrowUp', 300], ['ArrowLeft', 600], ['ArrowDown', 300], ['ArrowRight', 1200], ['ArrowUp', 600], ['ArrowLeft', 1200]];
     for (const [k, ms] of search) {
-      if (open) break;
+      if (open || shopOpen()) break; // a loja pode abrir atrasada, depois do fim da espera do talk()
       await walk(k, ms);
       open = await talk();
     }
-    if (!open) { log('Loja: não achei o Brok (voltei para a caçada).'); lastHunt = 0; await doHunt(); return; }
+    open = open || shopOpen();
+    if (!open) {
+      // Tenta de novo em 15 min (até 3 vezes seguidas), em vez de esperar as horas inteiras.
+      cfg.shopRetries = (cfg.shopRetries || 0) + 1;
+      const retry = cfg.shopRetries <= 3;
+      if (retry) cfg.lastShop = Date.now() - cfg.shopEveryHours * 3600000 + 15 * 60000;
+      saveCfg();
+      log(`Loja: não achei o Brok (voltei para a caçada${retry ? '; tento de novo em 15 min' : ''}).`);
+      lastHunt = 0;
+      await doHunt();
+      return;
+    }
+    cfg.shopRetries = 0;
+    saveCfg();
     await sleep(500);
+    if (cfg.shopSellJunk || cfg.shopSellRareDups || cfg.shopRareCap) await sellJunk(); // antes das compras: o ouro da venda já entra na conta
     const tab = findButton((t) => /^consumiveis\b/.test(t));
     if (tab) { click(tab); await sleep(400); }
     const all = findButton((t) => /^todos\b/.test(t));
     if (all) { click(all); await sleep(400); }
     const done = [];
-    for (const [name, target] of [['Poção Grande', cfg.shopHp], ['Poção de Mana Grande', cfg.shopMp], ['Reviver Grande', cfg.shopRevive]]) {
-      if (!(target > 0)) continue;
-      const n = await buyItem(name, target);
+    for (const [names, key] of SHOP_SIZES) {
+      if (!(cfg[key] > 0)) continue;
+      const name = names.find((n) => { const c = shopCard(n); return c && !c.classList.contains('slShopOff'); });
+      if (!name) continue;
+      const n = await buyItem(name, cfg[key]);
       if (n) done.push(`${n} ${name}`);
     }
-    // As essências ficam na aba própria da loja; a compra rápida vai de 50 em 50 (máx. 2.000 por visita).
+    // As essências ficam na aba própria da loja.
     const essTab = document.querySelector('.slTab[data-tab="essences"]');
     if (cfg.shopEssence > 0 && essTab) {
       click(essTab);
       await sleep(400);
-      const n = await buyItem('Essência de Extração', cfg.shopEssence);
+      const target = essenceTarget(cfg.shopEssence, cfg.lastKph, cfg.shopEveryHours);
+      if (target === ESSENCE_MAX) log(`Loja: ${cfg.shopEveryHours} h de caça pedem mais de ${ESSENCE_MAX} essências; diminua "A cada (horas)".`);
+      const n = await buyItem('Essência de Extração', target);
       if (n) done.push(`${n} Essência de Extração`);
     }
+    // Boosters: o jogo limita a 10 por semana (renova domingo 00:01) e trava o card quando bate o limite.
+    const boostTab = document.querySelector('.slTab[data-tab="boosters"]');
+    if (cfg.shopBoostExp && boostTab) {
+      click(boostTab);
+      await sleep(800); // a aba pergunta ao servidor quantas já foram compradas na semana
+      const c = shopCard(BOOST_EXP);
+      if (c && !c.classList.contains('slShopBlocked') && !c.classList.contains('slShopOff')) { // Off = limite da semana
+        const n = await buyItem(BOOST_EXP, ownedOf(c) + 10, cfg.shopBoostReserve);
+        if (n) done.push(`${n} ${BOOST_EXP}`);
+      }
+    }
     log(done.length ? `Loja do Brok: comprei ${done.join(', ')}.` : 'Loja do Brok: estoque já estava completo.');
-    pressKey('Escape', 'Escape');
-    await sleep(500);
-    if (shopOpen()) { pressKey('Escape', 'Escape'); await sleep(400); }
+    // A tela de venda e a loja são janelas separadas (.slWin): fecha as duas pelo ✕.
+    for (let i = 0; i < 3; i++) {
+      const el = visQ('.slSell') || visQ('.slShopCard');
+      if (!el) break;
+      closeWin(el);
+      await sleep(500);
+    }
+    if (cfg.shopBoostExp) await useBoosts();
     lastHunt = 0;
     await doHunt();
+  }
+
+  // Usa na bolsa as Cargas de Boost de EXP (compradas ou ganhas na Ascensão). Cada uma soma 1 h ao boost,
+  // e o tempo só corre caçando: usar todas de uma vez não desperdiça nada.
+  const BOOST_EXP = 'Carga de Boost de EXP';
+  async function useBoosts() {
+    if (!(await openInventory())) return;
+    const search = visQ('input.slInvSearch');
+    if (!search) { await closePanels(); return; }
+    search.value = BOOST_EXP;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(1200); // a busca da bolsa espera a digitação parar
+    const cell = [...document.querySelectorAll('.slInvGrid .slInvCell:not(.slInvPad)')].find(visible);
+    const detailIs = () => norm((visQ('.slInvDetailName') || {}).textContent) === norm(BOOST_EXP);
+    if (cell) click(cell);
+    const use = cell && (await waitFor(detailIs, 2000)) && (await waitFor(() =>
+      findButton((t) => /^usar todas \(\d+\)$/.test(t)) || findButton((t) => t === 'usar'), 2000));
+    if (use) {
+      const n = num(use.innerText) || 1;
+      click(use);
+      await sleep(800);
+      log(`Boost: usei ${n} ${BOOST_EXP} (+${n} h de EXP, o tempo corre caçando).`);
+    }
+    const x = visQ('button.slInvSearchX');
+    if (x) click(x);
+    await closePanels();
   }
 
   // ---------------------------------------------------------------------------
@@ -1344,6 +2042,10 @@
   let lastEnchant = 0;
   let lastStats = 0;
   let lastImbue = 0;
+  let lastPromo = 0;
+  let lastCollections = 0;
+  let inDungeon = false; // visto na última rodada de caçada: Loja e Promoção esperam a corrida acabar
+  let lastDungeon = 0;
   let mailSoon = 0;
 
   function readLevel() {
@@ -1392,6 +2094,12 @@
         lastTeam = now;
         await doTeam();
       }
+      // Coleções depois do equipamento: uma peça melhor que acabou de cair é vestida antes, e vestida nunca é registrada.
+      if (cfg.autoCollections && (force || now - lastCollections > cfg.collectionsEveryMin * 60000)) {
+        lastCollections = now;
+        if (cfg.autoEquip && lastEquip !== now) { lastEquip = now; await doEquip(); }
+        await doCollections();
+      }
       // Forja antes das Missões: "Encante um item até +1" já sai resgatado na mesma rodada.
       if (cfg.autoEnchant && (force || now - lastEnchant > cfg.enchantEveryMin * 60000)) {
         lastEnchant = now;
@@ -1410,6 +2118,7 @@
         lastRewards = now;
         await doMissions();
         await doDaily();
+        await doPass();
       }
       if (cfg.autoRewards && (force || (mailSoon && now > mailSoon) || now - lastMail > cfg.rewardsEveryMin * 60000)) {
         lastMail = now;
@@ -1418,11 +2127,23 @@
       }
       // Loja: a cada N horas, ou logo que estiver na cidade (ex.: depois de morrer).
       const shopAge = now - (cfg.lastShop || 0);
-      if (cfg.autoShop && !force && (shopAge > cfg.shopEveryHours * 3600000 || (!inHunt() && shopAge > 30 * 60000))) {
+      if (cfg.autoShop && !force && !(inDungeon && inHunt()) && (shopAge > cfg.shopEveryHours * 3600000 || (!inHunt() && shopAge > 30 * 60000))) {
         await doShop();
         lastHunt = now;
       }
-      if (cfg.autoHunt && (force || levelUp || now - lastHunt > cfg.huntEveryMin * 60000)) {
+      if (cfg.autoPromo && now - lastPromo > cfg.promoEveryMin * 60000 && !(inDungeon && inHunt()) && atRankCap()) {
+        lastPromo = now;
+        await doPromotion();
+        lastHunt = 0; // depois do teste o jogo leva para a cidade: volta a caçar na mesma rodada
+      }
+      // Masmorras antes da caçada: entrando, a rodada de caçada já vê a corrida e não troca de área.
+      if (cfg.autoDungeon && (force || now - lastDungeon > cfg.dungeonEveryMin * 60000)) {
+        lastDungeon = now;
+        await doDungeon();
+      }
+      // No modo Codex olha o progresso a cada 5 min: 200 abates num mapa antigo saem rápido.
+      const huntGap = cfg.autoCodex && cfg.codexTarget ? Math.min(5, cfg.huntEveryMin) : cfg.huntEveryMin;
+      if (cfg.autoHunt && (force || levelUp || now - lastHunt > huntGap * 60000)) {
         lastHunt = now;
         await doHunt();
       }
@@ -1445,7 +2166,7 @@
   function deathWatch() {
     if (!document.querySelector('.slHudCard')) return;
     const dead = visible(document.querySelector('.slHudDeath'));
-    if (dead && !wasDead) {
+    if (dead && !wasDead && Date.now() - promoAt > 10 * 60000) { // morte no teste de promoção não conta
       const now = Date.now();
       const win = Math.max(1, cfg.deathWindowMin) * 60000;
       cfg.deaths = (cfg.deaths || []).filter((t) => now - t < win);
@@ -1578,32 +2299,48 @@
         <label>Imbuir vestidas (nível I)<input type="checkbox" data-k="autoImbue"></label>
         <label>A cada (min)<input type="number" min="15" max="720" data-k="imbueEveryMin"></label>
         <label>Ordem do imbuimento<input type="text" data-k="imbueOrder"></label>
+        <label>Registrar prontos nas Coleções<input type="checkbox" data-k="autoCollections"></label>
+        <label>A cada (min)<input type="number" min="10" max="720" data-k="collectionsEveryMin"></label>
+        <h4>Promoção de rank</h4>
+        <label>Tentar o teste no limite do rank<input type="checkbox" data-k="autoPromo"></label>
+        <label>A cada (min)<input type="number" min="10" max="240" data-k="promoEveryMin"></label>
         <h4>Exército</h4>
         <label>Montar melhor time sozinho<input type="checkbox" data-k="autoTeam"></label>
         <label>A cada (min)<input type="number" min="5" max="240" data-k="teamEveryMin"></label>
         <label>Equipar melhores nas sombras<input type="checkbox" data-k="shadowGear"></label>
-        <label>Vaga 6 para treinar sombra<input type="checkbox" data-k="shadowTrainee"></label>
+        <label>Vagas para treinar sombra<input type="checkbox" data-k="shadowTrainee"></label>
+        <label>Quantas (1 = vaga 6, 2 = vagas 5 e 6)<input type="number" min="1" max="2" data-k="traineeSlots"></label>
         <h4>Recompensas</h4>
-        <label>Resgatar Missões, Diária e Correio<input type="checkbox" data-k="autoRewards"></label>
+        <label>Resgatar Missões, Diária, Correio e Passe<input type="checkbox" data-k="autoRewards"></label>
         <label>A cada (min)<input type="number" min="5" max="240" data-k="rewardsEveryMin"></label>
-        <label>Expedições (só Armazém)<input type="checkbox" data-k="autoExped"></label>
+        <label>Expedições (só fora do time)<input type="checkbox" data-k="autoExped"></label>
         <label>A cada (min)<input type="number" min="5" max="240" data-k="expedEveryMin"></label>
         <h4>Caçada</h4>
         <label>Ir para a área recomendada<input type="checkbox" data-k="autoHunt"></label>
         <label>Checar a cada (min)<input type="number" min="5" max="240" data-k="huntEveryMin"></label>
+        <label>Modo Codex: voltar a mapas antigos até pegar os pontos de talento<input type="checkbox" data-k="autoCodex"></label>
         <label>Comparar EXP/h com a área de baixo<input type="checkbox" data-k="expCompare"></label>
         <label>Medir cada área por (min)<input type="number" min="5" max="120" data-k="expSampleMin"></label>
         <label>Descer de área após mortes<input type="checkbox" data-k="deathGuard"></label>
         <label>Mortes em 15 min para descer<input type="number" min="1" max="10" data-k="deathLimit"></label>
         <label>Ficar na área de baixo (min)<input type="number" min="5" max="480" data-k="deathPauseMin"></label>
+        <h4>Masmorras</h4>
+        <label>Entrar com as chaves da mochila<input type="checkbox" data-k="autoDungeon"></label>
+        <label>A cada (min)<input type="number" min="10" max="240" data-k="dungeonEveryMin"></label>
         <h4>Loja do Brok</h4>
         <label>Comprar poções, Revivers e essências<input type="checkbox" data-k="autoShop"></label>
         <label>A cada (horas)<input type="number" min="1" max="48" data-k="shopEveryHours"></label>
-        <label>Poção Grande (manter)<input type="number" min="0" max="5000" data-k="shopHp"></label>
-        <label>Mana Grande (manter)<input type="number" min="0" max="5000" data-k="shopMp"></label>
-        <label>Reviver Grande (manter)<input type="number" min="0" max="500" data-k="shopRevive"></label>
-        <label>Essência de Extração (manter)<input type="number" min="0" max="2000" data-k="shopEssence"></label>
+        <label>Poção de vida (manter)<input type="number" min="0" max="10000" data-k="shopHp"></label>
+        <label>Poção de mana (manter)<input type="number" min="0" max="10000" data-k="shopMp"></label>
+        <label>Reviver (manter)<input type="number" min="0" max="999" data-k="shopRevive"></label>
+        <label>Essência (mínimo)<input type="number" min="0" max="9999" data-k="shopEssence"></label>
+        <label>Vender peças Comum/Incomum<input type="checkbox" data-k="shopSellJunk"></label>
+        <label>Vender Raras repetidas<input type="checkbox" data-k="shopSellRareDups"></label>
+        <label>Limitar Raras na mochila<input type="checkbox" data-k="shopRareCap"></label>
+        <label>Máximo de Raras<input type="number" min="5" max="500" data-k="shopRareMax"></label>
         <label>Reserva de ouro<input type="number" min="0" max="99999999" data-k="shopGoldReserve"></label>
+        <label>Comprar e usar Boost de EXP (10/semana)<input type="checkbox" data-k="shopBoostExp"></label>
+        <label>Ouro mínimo para o boost<input type="number" min="0" max="999999999" data-k="shopBoostReserve"></label>
         <div class="row"><button data-act="now">Rodar agora</button><button data-act="shop">Comprar agora</button><button data-act="clear">Limpar log</button></div>
         <pre></pre>
       </div>
@@ -1629,7 +2366,8 @@
         saveCfg();
         paintFab();
         setStatus(cfg.enabled ? 'ligado' : 'desligado');
-        if (k === 'enabled' && cfg.enabled) { lastEquip = 0; lastPoints = 0; lastTeam = 0; lastHunt = 0; lastTalents = 0; lastRewards = 0; lastMail = 0; lastExped = 0; lastEnchant = 0; lastImbue = 0; tick(false); }
+        if (k === 'autoCodex') { cfg.codexTarget = null; cfg.codexSkip = {}; cfg.codexIdleUntil = 0; saveCfg(); lastHunt = 0; }
+        if (k === 'enabled' && cfg.enabled) { lastEquip = 0; lastPoints = 0; lastTeam = 0; lastHunt = 0; lastTalents = 0; lastRewards = 0; lastMail = 0; lastExped = 0; lastEnchant = 0; lastImbue = 0; lastCollections = 0; lastDungeon = 0; tick(false); }
       });
       // não deixar as teclas do painel virarem atalho do jogo
       el.addEventListener('keydown', (e) => e.stopPropagation());
